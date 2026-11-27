@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- My Teams, League Scoreboard and Standings: a heading row, then rows (added in code), or the empty state. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:orientation="vertical" android:padding="10dp">
+    <LinearLayout android:id="@+id/header" android:layout_width="match_parent" android:layout_height="40dp"
+        android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="8dp" android:background="@drawable/widget_row_ripple">
+        <ImageView android:id="@+id/icon" android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/sym_scoreboard" android:tint="@color/widget_accent" />
+        <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="10dp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end"
+            android:textColor="@color/widget_text" android:textSize="15sp" />
+        <TextView android:id="@+id/updated" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="@color/widget_subtext" android:textSize="12sp" android:maxLines="1" />
+        <ImageView android:id="@+id/refresh" android:layout_width="40dp" android:layout_height="40dp" android:padding="10dp"
+            android:src="@drawable/sym_refresh" android:tint="@color/widget_subtext" android:contentDescription="Refresh" android:background="@drawable/widget_row_ripple" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
+    <LinearLayout android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center" android:orientation="vertical" android:visibility="gone">
+        <ImageView android:id="@+id/empty_icon" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/sym_scoreboard" android:tint="@color/widget_subtext" />
+        <TextView android:id="@+id/empty_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:fontFamily="sans-serif-medium" android:textColor="@color/widget_subtext" android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>

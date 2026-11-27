@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">mi. Sports</string>
+    <string name="widget_my_teams_desc">The games you follow, live, latest and next</string>
+    <string name="widget_team_desc">One team\'s live score or next game</string>
+    <string name="widget_league_desc">Today\'s games in one league</string>
+    <string name="widget_standings_desc">One league\'s standings</string>
+    <color name="black">#000000</color>
+    <!-- every mi. app icon sits on this near-black -->
+    <color name="icon_background">#0D0D0F</color>
+
+    <style name="Theme.Mi" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.Mi.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/icon_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Mi</item>
+    </style>
+</resources>

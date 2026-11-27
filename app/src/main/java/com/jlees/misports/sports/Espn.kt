@@ -1,0 +1,71 @@
+// Where mi. Sports' data comes from: ESPN's public, keyless JSON, asked for straight from the phone. Each call sends only
+// what it needs (a league, a day, a team or player id), with no cookies and the platform's own user agent. Reading the
+// answers is EspnParse's; this file is the addresses and the one HTTP helper every source (league/ too) uses. ESPN sends
+// no ETag or Last-Modified (only max-age of a few seconds), so there's nothing to revalidate: each ask is a fresh fetch.
+package com.jlees.misports.sports
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.zip.GZIPInputStream
+
+object Http {
+    /** The text at [url]; throws IOException on any failure (no network, a timeout, an error status). Never on the main thread. */
+    fun get(url: String): String = stream(url) { it.readBytes().decodeToString() }
+
+    /** [read] given the answer at [url] as it arrives (for big ones, read without holding them whole). Same failures as [get]. */
+    fun <T> stream(url: String, read: (java.io.InputStream) -> T): T {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10_000; c.readTimeout = 30_000
+            c.setRequestProperty("Accept-Encoding", "gzip")
+            c.setRequestProperty("Accept", "application/json")
+            val code = c.responseCode
+            if (code !in 200..299) throw IOException("HTTP $code")
+            return (if (c.contentEncoding == "gzip") GZIPInputStream(c.inputStream) else c.inputStream).use(read)
+        } finally { c.disconnect() }
+    }
+
+    fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+}
+
+object Espn {
+    private const val SITE = "https://site.api.espn.com/apis/site/v2/sports"
+    private const val CORE = "https://site.web.api.espn.com/apis/common/v3/sports"
+    private val DAY = DateTimeFormatter.BASIC_ISO_DATE
+
+    fun dayKey(d: LocalDate): String = d.format(DAY)
+
+    private fun base(l: League) = "$SITE/${l.sport}/${l.slug}"
+    private fun withQuery(l: League, url: String) = if (l.query.isEmpty()) url else url + (if ('?' in url) "&" else "?") + l.query
+
+    fun scoreboard(l: League, day: LocalDate): List<Game> = parseScoreboard(Http.get(withQuery(l, "${base(l)}/scoreboard?dates=${dayKey(day)}")), l)
+    /** What's on now or next (the league's own idea of "today", for golf and racing, whose events span days). */
+    fun scoreboardNow(l: League): List<Game> = parseScoreboard(Http.get(withQuery(l, "${base(l)}/scoreboard")), l)
+    /**
+     * A whole month of a league (dates=YYYYMM; ESPN refuses day ranges), up to 1,000 games: enough for every pro league.
+     * College leagues use their teams' schedules instead (monthFromSchedules).
+     */
+    fun scoreboardMonth(l: League, month: java.time.YearMonth): List<Game> =
+        parseScoreboard(Http.get("${base(l)}/scoreboard?dates=${"%04d%02d".format(month.year, month.monthValue)}&limit=1000"), l)
+    fun summary(l: League, id: String): GameDetail? = parseSummary(Http.get("${base(l)}/summary?event=$id"), l)
+
+    fun teams(l: League): List<Team> = parseTeams(Http.get("${base(l)}/teams?limit=1000"), l)
+    fun team(l: League, id: String): TeamInfo? = parseTeamInfo(Http.get("${base(l)}/teams/$id"), l)
+    fun schedule(l: League, id: String): List<Game> = parseSchedule(Http.get("${base(l)}/teams/$id/schedule"), l)
+    fun roster(l: League, id: String): List<RosterGroup> = parseRoster(Http.get("${base(l)}/teams/$id/roster"))
+    fun injuries(l: League, teamId: String): List<Injury> = parseInjuries(Http.get("${base(l)}/injuries"), teamId)
+    fun teamStats(l: League, id: String): List<Pair<String, String>> = parseTeamStats(Http.get("${base(l)}/teams/$id/statistics"))
+    fun teamNews(l: League, id: String): List<Article> = parseNews(Http.get("${base(l)}/news?team=$id&limit=20"))
+    fun standings(l: League): List<StandingsGroup> = parseStandings(Http.get("https://site.api.espn.com/apis/v2/sports/${l.sport}/${l.slug}/standings"), l)
+
+    fun athlete(l: League, id: String): PlayerBio? = parseAthlete(Http.get("$CORE/${l.sport}/${l.slug}/athletes/$id"), l)
+    fun overview(l: League, id: String) = parseOverview(Http.get("$CORE/${l.sport}/${l.slug}/athletes/$id/overview"))
+    fun gameLog(l: League, id: String): StatTable? = parseGameLog(Http.get("$CORE/${l.sport}/${l.slug}/athletes/$id/gamelog"))
+    fun career(l: League, id: String): List<StatTable> = parseCareer(Http.get("$CORE/${l.sport}/${l.slug}/athletes/$id/stats"))
+
+    fun search(q: String): List<Found> = parseSearch(Http.get("https://site.web.api.espn.com/apis/search/v2?query=${Http.enc(q)}&limit=8"))
+}

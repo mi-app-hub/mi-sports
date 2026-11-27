@@ -1,0 +1,205 @@
+// Watching what you follow while mi. Sports is closed, without a constant connection: a JobScheduler check (only while
+// something uses it: an alert that's on, or a widget on the home screen with Background Updates on; every 15 minutes
+// for alerts, else hourly; Wi-Fi Only when chosen) refreshes the scoreboards the widgets show, sends Final Scores and
+// Game Starting, and sets alarms for your next game: its heads-up, and its start (which brings up the live
+// notification), and the start of any game you pinned ahead of time.
+package com.jlees.misports.live
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.jlees.misports.data.Settings
+import com.jlees.misports.sports.*
+import com.jlees.misports.widgets.Widgets
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
+import java.time.LocalDate
+
+/** A game pinned ahead of its start: the live notification comes up for it then. */
+@Serializable
+data class LaterPin(val league: League, val id: String, val start: Long)
+
+object Alerts {
+    private const val PERIODIC = 1
+    private const val NOW = 2
+
+    /**
+     * Sets the background check (and alarms) as the settings say. Cheap, and safe on the main thread: call whenever
+     * they, what you follow, or the widgets change.
+     */
+    fun schedule(ctx: Context, s: Settings) {
+        val js = ctx.getSystemService(JobScheduler::class.java)
+        val alertsOn = s.liveNotification || s.bigMoments || s.startAlerts || s.finalAlerts
+        val widgets = s.backgroundUpdates && Widgets.anyPlaced(ctx)
+        if (!alertsOn && !widgets) { js.cancel(PERIODIC); cancelAlarms(ctx); return }
+        js.schedule(JobInfo.Builder(PERIODIC, ComponentName(ctx, CheckJob::class.java))
+            // alerts need to be close to the minute; widgets are fine within the hour
+            .setPeriodic(if (alertsOn) 15 * 60_000L else 60 * 60_000L, if (alertsOn) 5 * 60_000L else 20 * 60_000L)
+            .setRequiredNetworkType(if (s.wifiOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+            .setPersisted(true).build())
+        if (!alertsOn) cancelAlarms(ctx)
+    }
+
+    /** A check as soon as there's a network (a widget just added, its refresh button). */
+    fun checkSoon(ctx: Context) {
+        ctx.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(NOW, ComponentName(ctx, CheckJob::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setOverrideDeadline(60_000).build())
+    }
+
+    fun cancelAll(ctx: Context) { ctx.getSystemService(JobScheduler::class.java).cancelAll(); cancelAlarms(ctx) }
+
+    // ---- the check
+
+    /**
+     * Fetches the days [checkDays] names for the leagues that matter (your teams' and players' for alerts; everything
+     * you follow when widgets show it), announces what's new, starts the live notification for one of your games under
+     * way, and sets the next alarms. Off the main thread.
+     */
+    fun check(ctx: Context) {
+        val d = SportsData.get(ctx)
+        val s = d.settings
+        val follows = d.follows.all
+        val today = LocalDate.now()
+        val now = System.currentTimeMillis()
+        val leagues = if (s.backgroundUpdates && Widgets.anyPlaced(ctx)) follows.leagueSet() else follows.alertLeagues()
+        val mine = ArrayList<Game>()
+        for (l in leagues) {
+            val yesterdayOn = d.scores[l, today.minusDays(1)]?.games?.any { it.state == GameState.LIVE } == true
+            for (day in checkDays(today, yesterdayOn)) {
+                val before = d.scores[l, day]
+                val fresh = runCatching { ScoresStore.fetch(l, day) }.getOrNull() ?: continue
+                d.scores.put(fresh)
+                for (g in fresh.games.filter { follows.mine(it) }) {
+                    mine += g
+                    if (s.finalAlerts) moments(before?.games?.firstOrNull { it.id == g.id }, g, false)
+                        .filter { it.kind == MomentKind.FINAL }
+                        .forEach { m -> if (once(ctx, "final:${g.id}")) Notify.post(ctx, Notify.FINALS, g, m, "final") }
+                }
+            }
+        }
+        if (s.startAlerts) startingSoon(mine, follows, now, 20).forEach { g ->
+            val at = clock(g.start, java.time.ZoneId.systemDefault(), android.text.format.DateFormat.is24HourFormat(ctx))
+            if (once(ctx, "start:${g.id}")) Notify.post(ctx, Notify.STARTING, g, Moment(MomentKind.STARTED, g.id, matchup(g), "Starts at $at"), "start")
+        }
+        if ((s.liveNotification || s.bigMoments) && mine.any { watch(it, now) == Watch.NOW }) LiveService.startAuto(ctx)
+        scheduleAlarms(ctx, s, mine.filter { it.state == GameState.PRE && it.start > now }.minOfOrNull { it.start })
+        d.scores.saver.writeNow()
+        Widgets.updateAll(ctx)
+    }
+
+    // ---- games pinned ahead of time
+
+    /** Pins [g] for later: its live notification comes up 10 minutes before it starts. */
+    fun pinLater(ctx: Context, g: Game) {
+        val store = SportsData.get(ctx).store
+        val pins = (store.list("later_pins", LaterPin.serializer()).filter { it.start > System.currentTimeMillis() } + LaterPin(g.league, g.id, g.start)).distinct()
+        store.putList("later_pins", LaterPin.serializer(), pins)
+        alarm(ctx, ACTION_PINNED, pins.minOf { it.start } - 10 * 60_000)
+    }
+
+    /** The pins due now (starting within 15 minutes), taken off the waiting list; the next one's alarm is set. */
+    fun duePins(ctx: Context): List<LaterPin> {
+        val store = SportsData.get(ctx).store
+        val now = System.currentTimeMillis()
+        val (due, waiting) = store.list("later_pins", LaterPin.serializer()).partition { it.start - now < 15 * 60_000 }
+        store.putList("later_pins", LaterPin.serializer(), waiting)
+        waiting.minOfOrNull { it.start }?.let { alarm(ctx, ACTION_PINNED, it - 10 * 60_000) }
+        return due.filter { now - it.start < 6 * 3_600_000 } // long gone (the phone was off): let them go
+    }
+
+    // ---- alarms: one for the next game's heads-up (15 minutes before), one for its start, one for pinned games
+
+    private fun scheduleAlarms(ctx: Context, s: Settings, nextStart: Long?) {
+        cancelAlarms(ctx)
+        if (nextStart == null) return
+        if (s.startAlerts) alarm(ctx, ACTION_SOON, nextStart - 15 * 60_000)
+        if (s.liveNotification || s.bigMoments) alarm(ctx, ACTION_START, nextStart)
+    }
+
+    private fun alarm(ctx: Context, action: String, at: Long) {
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        val pi = alarmIntent(ctx, action)
+        val time = maxOf(at, System.currentTimeMillis() + 1_000)
+        // on the minute where allowed (Android 12+ makes it a setting); otherwise as close as Android lets it be
+        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pi)
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, pi)
+    }
+
+    private fun alarmIntent(ctx: Context, action: String) =
+        PendingIntent.getBroadcast(ctx, action.hashCode(), Intent(ctx, AlarmReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    private fun cancelAlarms(ctx: Context) {
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        listOf(ACTION_SOON, ACTION_START).forEach { am.cancel(alarmIntent(ctx, it)) }
+    }
+
+    const val ACTION_SOON = "com.jlees.misports.SOON"
+    const val ACTION_START = "com.jlees.misports.START"
+    const val ACTION_PINNED = "com.jlees.misports.PINNED"
+
+    // ---- each alert once: the games already announced (newest 300 kept)
+
+    @Synchronized
+    fun once(ctx: Context, key: String): Boolean {
+        val store = SportsData.get(ctx).store
+        val sent = store.list("alerted", String.serializer())
+        if (key in sent) return false
+        store.putList("alerted", String.serializer(), (sent + key).takeLast(300))
+        return true
+    }
+}
+
+/** The background check: it does its work on another thread and returns at once (or Android calls the app stuck). */
+class CheckJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        Thread { runCatching { Alerts.check(applicationContext) }; jobFinished(params, false) }.start()
+        return true
+    }
+    override fun onStopJob(params: JobParameters) = true
+}
+
+/**
+ * The alarms: a game's heads-up, its start (which starts the live notification; an exact alarm may start it from the
+ * background), and games pinned ahead of time. Saved data is read on a thread of its own, never the main one.
+ */
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val app = ctx.applicationContext
+        val done = goAsync()
+        Thread {
+            runCatching {
+                when (intent.action) {
+                    Alerts.ACTION_PINNED -> Alerts.duePins(app).forEach { LiveService.pinNow(app, it.league, it.id) }
+                    Alerts.ACTION_START -> SportsData.get(app).settings.let { s -> if (s.liveNotification || s.bigMoments) LiveService.startAuto(app) }
+                }
+                if (intent.action != Alerts.ACTION_PINNED) Alerts.check(app)
+            }
+            done.finish()
+        }.start()
+    }
+}
+
+/** After a restart: the check and alarms again (jobs are persisted, alarms aren't). */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        val app = ctx.applicationContext
+        val done = goAsync()
+        Thread {
+            runCatching {
+                Alerts.schedule(app, SportsData.get(app).settings)
+                // pins due now come up (where Android allows it from here); the next one's alarm is set again
+                Alerts.duePins(app).forEach { LiveService.pinNow(app, it.league, it.id) }
+            }
+            done.finish()
+        }.start()
+    }
+}

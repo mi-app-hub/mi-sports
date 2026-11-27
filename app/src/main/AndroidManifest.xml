@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Every connection mi. Sports makes (also in PRIVACY.md and Settings › About › Data Sources):
+         ESPN's public site data (scores, odds, standings, teams, players, news, search) and its image server (logos,
+         photos); MLB's Stats API (a baseball game's at-bat); the NHL's public API (a hockey game's three stars and
+         shots); OpenF1 (Formula 1's running order); Jolpica (Formula 1 standings and results); Sleeper (NFL depth charts,
+         injuries and fantasy points); GitHub (checking for a newer version). No accounts, no tracking. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- in-app updates: hand the downloaded release APK to the system installer -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- alerts about your teams, asked for the first time one is switched on (Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- the live notification: a foreground service only while a pinned game (or your team's) is on -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- your next game's alarms (its heads-up, its start), on the minute where allowed -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- the background check waits for a network (Wi-Fi Only: an unmetered one); Android requires this to ask -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- setting the background check and alarms again after a restart -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- the other mi. apps (Settings › About › More mi. Apps opens one if it's installed); Android 11+ hides other
+         apps unless they're named here -->
+    <queries>
+        <package android:name="com.jlees.mibrowser" />
+        <package android:name="com.jlees.minotes" />
+        <package android:name="com.jlees.mibudget" />
+        <package android:name="com.jlees.miedits" />
+        <package android:name="com.jlees.miweather" />
+    </queries>
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:theme="@style/Theme.Mi">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:theme="@style/Theme.Mi.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".widgets.WidgetSetup" android:exported="true" android:excludeFromRecents="true" android:theme="@style/Theme.Mi">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+
+        <service android:name=".live.LiveService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".live.CheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".live.AlarmReceiver" android:exported="false" />
+        <receiver android:name=".live.BootReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
+
+        <receiver android:name=".widgets.MyTeamsWidget" android:exported="false" android:label="Following">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_my_teams" />
+        </receiver>
+        <receiver android:name=".widgets.TeamWidget" android:exported="false" android:label="One Team">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_team" />
+        </receiver>
+        <receiver android:name=".widgets.LeagueWidget" android:exported="false" android:label="League Scoreboard">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_league" />
+        </receiver>
+        <receiver android:name=".widgets.StandingsWidget" android:exported="false" android:label="Standings">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_standings" />
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
