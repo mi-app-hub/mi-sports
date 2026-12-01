@@ -125,7 +125,34 @@ object Espn {
     fun athlete(l: League, id: String): PlayerBio? = parseAthlete(page("$CORE/${l.sport}/${l.slug}/athletes/$id"), l)
     fun overview(l: League, id: String) = parseOverview(page("$CORE/${l.sport}/${l.slug}/athletes/$id/overview"))
     fun gameLog(l: League, id: String): StatTable? = parseGameLog(page("$CORE/${l.sport}/${l.slug}/athletes/$id/gamelog"))
-    fun career(l: League, id: String): List<StatTable> = parseCareer(page("$CORE/${l.sport}/${l.slug}/athletes/$id/stats"))
+    fun career(l: League, id: String): List<StatTable> =
+        if (l.sport == "tennis") tennisCareer(l, id) else parseCareer(page("$CORE/${l.sport}/${l.slug}/athletes/$id/stats"))
+
+    // ---- tennis players: ESPN's site API has no career or game log for them (its /stats is a 404, its game log empty),
+    // its core API has both
+
+    private fun coreBase(l: League) = "https://sports.core.api.espn.com/v2/sports/${l.sport}/leagues/${l.slug}"
+
+    /** A tennis player's singles record: this season's and their career's. */
+    private fun tennisCareer(l: League, id: String): List<StatTable> {
+        val year = LocalDate.now().year
+        val season = runCatching { page("${coreBase(l)}/seasons/$year/types/2/athletes/$id/statistics") }.getOrNull()
+        return listOfNotNull(parseTennisCareer(listOfNotNull(season?.let { "$year" to it }, "Career" to page("${coreBase(l)}/athletes/$id/statistics"))))
+    }
+
+    /**
+     * A tennis player's matches in their last [tournaments] tournaments, newest first. Their event log names the
+     * tournaments (newest first), each tournament's start date comes from its own answer, and a day's scoreboard holds
+     * every match of the tournaments on then: about two asks a tournament, where match by match would be a hundred.
+     * (Through [page], so kept on disk: a past tournament's draw doesn't change.)
+     */
+    fun tennisMatches(l: League, id: String, tournaments: Int = 5): List<Game> {
+        val days = parseEventLog(page("${coreBase(l)}/athletes/$id/eventlog")).take(tournaments).mapNotNull { e ->
+            runCatching { parseJson(page("${coreBase(l)}/events/$e"))["date"].str?.take(10)?.replace("-", "") }.getOrNull()
+        }.distinct()
+        return days.flatMap { d -> runCatching { parseScoreboard(page(withQuery(l, "${base(l)}/scoreboard?dates=$d")), l) }.getOrDefault(emptyList()) }
+            .filter { g -> g.sides.any { it.id == id || it.id.split('-').contains(id) } }.distinctBy { it.id }.sortedByDescending { it.start }
+    }
 
     fun search(q: String): List<Found> = parseSearch(Http.get("https://site.web.api.espn.com/apis/search/v2?query=${URLEncoder.encode(q, "UTF-8")}&limit=8"))
 }

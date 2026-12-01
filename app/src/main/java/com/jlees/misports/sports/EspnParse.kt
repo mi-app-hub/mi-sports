@@ -306,6 +306,34 @@ fun parseCareer(text: String): List<StatTable> = parseJson(text)["categories"].l
     if (rows.isEmpty() || labels.isEmpty()) null else StatTable(c["displayName"].str ?: "", labels, rows)
 }
 
+// ---- tennis players (ESPN's site gives a tennis player no career or game log: its core API, sports.core.api…/v2)
+
+/**
+ * A tennis player's career table from their core statistics answers ([seasons]: a row's name, "2026" or "Career", and
+ * its answer, in order): singles won and lost, titles and prize money (four columns, so it fits a phone's width
+ * without scrolling). Null when no answer has them.
+ */
+fun parseTennisCareer(seasons: List<Pair<String, String>>): StatTable? {
+    val rows = seasons.mapNotNull { (name, text) ->
+        val stats = parseJson(text)["splits"]["categories"].list.flatMap { it["stats"].list }.associate { (it["name"].str ?: "") to it["value"].num }
+        if (stats.values.all { it == null }) return@mapNotNull null
+        fun n(k: String) = stats[k]?.toLong()?.toString() ?: ""
+        StatRow(name, listOf(n("singlesWon"), n("singlesLost"), n("singlesTitles"), stats["prize"]?.let(::money) ?: ""))
+    }
+    return if (rows.isEmpty()) null else StatTable("Singles", listOf("W", "L", "Titles", "Prize"), rows)
+}
+
+/** Prize money short enough for a table's column: "$70.7M", "$850K", "$900". */
+internal fun money(v: Double): String = when {
+    v >= 1_000_000 -> "$" + "%.1fM".format(java.util.Locale.US, v / 1_000_000)
+    v >= 1_000 -> "$" + "%.0fK".format(java.util.Locale.US, v / 1_000)
+    else -> "$" + v.toLong()
+}
+
+/** The tournaments in a player's event log answer, newest first (each once: a tournament lists every match played in it). */
+fun parseEventLog(text: String): List<String> =
+    parseJson(text)["events"]["items"].list.mapNotNull { it["event"]["\$ref"].str?.substringAfter("/events/")?.substringBefore('?') }.distinct()
+
 // ---- search (site.web.api…/apis/search/v2)
 
 fun parseSearch(text: String): List<Found> = parseJson(text)["results"].list.flatMap { r ->

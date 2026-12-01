@@ -249,4 +249,21 @@ class EspnParseTest {
         assertEquals(stats.size, stats.map { it.first }.toSet().size)
         assertTrue(stats.any { it.first == "Interceptions thrown" })
     }
+
+    @Test fun tennisPlayersCareerAndTournaments() {
+        fun stats(w: Int, l: Int, t: Int, prize: Long) = """{"splits":{"categories":[{"stats":[
+            {"name":"singlesWon","value":$w},{"name":"singlesLost","value":$l},{"name":"singlesTitles","value":$t},
+            {"name":"doublesTitles","value":0},{"name":"prize","value":$prize}]}]}}"""
+        val t = parseTennisCareer(listOf("2026" to stats(44, 3, 6, 11607775), "Career" to stats(365, 89, 30, 70675661)))!!
+        assertEquals(listOf("W", "L", "Titles", "Prize"), t.labels)
+        assertEquals(listOf("2026", "Career"), t.rows.map { it.name })
+        assertEquals(listOf("365", "89", "30", "$70.7M"), t.rows[1].values)
+        assertEquals(listOf("$850K", "$900"), listOf(money(850_000.0), money(900.0)))
+        // no stats at all (a player ESPN keeps none for): no table
+        assertEquals(null, parseTennisCareer(listOf("Career" to """{"splits":{"categories":[]}}""")))
+        // the event log: each tournament once, newest first, as listed
+        val ref = { e: String, c: Int -> """{"event":{"${'$'}ref":"http://sports.core.api.espn.com/v2/sports/tennis/leagues/atp/events/$e?lang=en"},"competition":{"${'$'}ref":"x/$c"}}""" }
+        val log = """{"events":{"items":[${ref("188-2026", 1)},${ref("188-2026", 2)},${ref("172-2026", 3)}]}}"""
+        assertEquals(listOf("188-2026", "172-2026"), parseEventLog(log))
+    }
 }

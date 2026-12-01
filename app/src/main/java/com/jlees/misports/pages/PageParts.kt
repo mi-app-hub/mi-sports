@@ -86,10 +86,11 @@ private val loaded = object : LinkedHashMap<Any?, Any?>(64, 0.75f, true) {
  * fetched while the app is in the background.
  */
 @Composable
-fun <T> rememberLoad(key: Any?, every: (() -> Int?)? = null, block: () -> T): Loader<T> {
-    // what was fetched for it last time, if lately: shown while it's fetched again. Kept by the key and the fetch's own
-    // code (each call site's lambda is its own class): a team page asks for its schedule, roster and news under one key
-    val cacheKey = key to block.javaClass
+fun <T> rememberLoad(key: String, every: (() -> Int?)? = null, block: () -> T): Loader<T> {
+    // what was fetched for it last time, if lately: shown while it's fetched again. Kept by [key] alone, so each call's
+    // key names what it fetches ("NBA:13:roster"): R8 merges look-alike lambdas into one class in release builds, so the
+    // fetch's own class can't tell a team's info from its schedule (that mixed them up and crashed)
+    val cacheKey = key
     @Suppress("UNCHECKED_CAST")
     var state by remember(key) { mutableStateOf<Load<T>>(synchronized(loaded) { loaded[cacheKey] }?.let { Load.Done(it as T) } ?: Load.Loading) }
     var attempt by remember(key) { mutableIntStateOf(0) }

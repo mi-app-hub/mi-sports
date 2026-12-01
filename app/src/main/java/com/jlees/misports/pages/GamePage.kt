@@ -51,7 +51,7 @@ fun GamePage(vm: SportsViewModel, league: League, id: String, seed: Game? = null
         }
     }
     // a team game's full page; for golf, racing, tennis and MMA the game itself, from what's on in its league now
-    val loader = rememberLoad("$league:$id", every = ::every) {
+    val loader = rememberLoad("$league:$id:game", every = ::every) {
         if (league.kind == Kind.TEAMS) Espn.summary(league, id)
         else Espn.scoreboardNow(league).firstOrNull { it.id == id }?.let { GameDetail(it) }
     }

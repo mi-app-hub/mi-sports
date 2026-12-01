@@ -49,7 +49,7 @@ internal fun StatTable.matching(q: String): StatTable? {
 @Composable
 fun PlayerSearch(vm: SportsViewModel, league: League, id: String, q: String) {
     val ctx = LocalContext.current
-    val (all, retry) = rememberLoad("$league:$id:search") {
+    val (all, retry) = rememberLoad("$league:$id:player-search") {
         val bio = Espn.athlete(league, id)
         val (season, news) = runCatching { Espn.overview(league, id) }.getOrDefault(null to emptyList())
         val tables = listOfNotNull(season, runCatching { Espn.gameLog(league, id) }.getOrNull()) + runCatching { Espn.career(league, id) }.getOrDefault(emptyList())
@@ -135,7 +135,7 @@ private class LeagueData(val teams: List<Team>, val games: List<Game>, val table
 /** A game: its leaders, players' lines in the box score, plays, team stats and info (a field or match: who's in it). */
 @Composable
 fun GameSearch(vm: SportsViewModel, league: League, id: String, seed: Game?, q: String) {
-    val (all, retry) = rememberLoad("$league:$id:search") {
+    val (all, retry) = rememberLoad("$league:$id:game-search") {
         if (league.kind == Kind.TEAMS) Espn.summary(league, id)
         else Espn.scoreboardNow(league).firstOrNull { it.id == id }?.let { GameDetail(it) }
     }

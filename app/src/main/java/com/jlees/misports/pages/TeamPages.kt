@@ -53,7 +53,7 @@ fun LeaguePage(vm: SportsViewModel, league: League) {
         TabContent(tab) { t ->
             when (t) {
                 "Teams" -> {
-                    val (teams, retry) = rememberLoad(league) { Espn.teams(league) }
+                    val (teams, retry) = rememberLoad("$league:teams") { Espn.teams(league) }
                     PageList {
                         loaded(teams, retry) { list ->
                             // a league whose teams ESPN doesn't list (college field hockey): its games still open each team
@@ -63,7 +63,7 @@ fun LeaguePage(vm: SportsViewModel, league: League) {
                     }
                 }
                 "Standings" -> {
-                    val (st, retry) = rememberLoad(league) { Espn.standings(league) }
+                    val (st, retry) = rememberLoad("$league:standings") { Espn.standings(league) }
                     PageList { loaded(st, retry) { groups -> standings(vm, groups, null) } }
                 }
                 "Drivers", "Constructors", "Winners" -> {
@@ -111,7 +111,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
     val ui = LocalUi.current
     var tab by rememberSaveable(team.key) { mutableStateOf("Details") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val (info, _) = rememberLoad(team.key) { Espn.team(team.league, team.id) }
+    val (info, _) = rememberLoad("${team.key}:info") { Espn.team(team.league, team.id) }
     // a fresher name or logo for a followed team
     LaunchedEffect(info) { (info as? Load.Done)?.value?.team?.let { vm.follows.refreshDetails(it) } }
     val ti = (info as? Load.Done)?.value
@@ -125,7 +125,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
         Tabs(listOfNotNull("Details", "Games", "Roster", "Depth Chart".takeIf { team.league == League.NFL }, "Standings", "Stats", "News"), tab) { tab = it }
         TabContent(tab) { t -> when (t) {
             "Details" -> {
-                val (sched, retry) = rememberLoad(team.key) { Espn.schedule(team.league, team.id) }
+                val (sched, retry) = rememberLoad("${team.key}:schedule") { Espn.schedule(team.league, team.id) }
                 PageList {
                     loaded(sched, retry) { games ->
                         // the next game; when it's on, the scores' live copy (the schedule's has no score)
@@ -164,7 +164,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             "Games" -> {
-                val (sched, retry) = rememberLoad(team.key) { Espn.schedule(team.league, team.id) }
+                val (sched, retry) = rememberLoad("${team.key}:schedule") { Espn.schedule(team.league, team.id) }
                 PageList {
                     loaded(sched, retry) { games ->
                         val upcoming = games.filter { it.state != GameState.FINAL }
@@ -178,7 +178,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             "Roster" -> {
-                val (roster, retry) = rememberLoad(team.key) { Espn.roster(team.league, team.id) to runCatching { Espn.injuries(team.league, team.id) }.getOrDefault(emptyList()) }
+                val (roster, retry) = rememberLoad("${team.key}:roster") { Espn.roster(team.league, team.id) to runCatching { Espn.injuries(team.league, team.id) }.getOrDefault(emptyList()) }
                 PageList {
                     loaded(roster, retry) { (groups, injuries) ->
                         if (injuries.isNotEmpty()) {
@@ -196,7 +196,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             "Standings" -> {
-                val (st, retry) = rememberLoad(team.league) { Espn.standings(team.league) }
+                val (st, retry) = rememberLoad("${team.league}:standings") { Espn.standings(team.league) }
                 PageList {
                     loaded(st, retry) { groups ->
                         // the table with this team in it first
@@ -206,7 +206,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             "Stats" -> {
-                val (stats, retry) = rememberLoad(team.key) { Espn.teamStats(team.league, team.id) }
+                val (stats, retry) = rememberLoad("${team.key}:stats") { Espn.teamStats(team.league, team.id) }
                 PageList {
                     loaded(stats, retry) { list ->
                         if (list.isEmpty()) item(key = "none") { EmptyState("bar_chart", "No Stats Yet") }
@@ -215,7 +215,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             else -> {
-                val (news, retry) = rememberLoad(team.key) { Espn.teamNews(team.league, team.id) }
+                val (news, retry) = rememberLoad("${team.key}:news") { Espn.teamNews(team.league, team.id) }
                 PageList {
                     loaded(news, retry) { list ->
                         if (list.isEmpty()) item(key = "none") { EmptyState("newspaper", "No News") }

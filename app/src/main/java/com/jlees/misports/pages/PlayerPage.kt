@@ -4,6 +4,7 @@ package com.jlees.misports.pages
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -26,7 +27,7 @@ fun PlayerPage(vm: SportsViewModel, league: League, id: String) {
     val ui = LocalUi.current
     var tab by rememberSaveable(id) { mutableStateOf("Details") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val (bio, retryBio) = rememberLoad("$league:$id") { Espn.athlete(league, id) ?: error("no player") }
+    val (bio, retryBio) = rememberLoad("$league:$id:bio") { Espn.athlete(league, id) ?: error("no player") }
     val b = (bio as? Load.Done)?.value
     // scrolling folds the big profile into a slim bar (photo, name, pin and star), as a game's score does
     val collapse = androidx.compose.runtime.saveable.rememberSaveable(saver = Collapse.Saver) { Collapse() }
@@ -62,7 +63,16 @@ fun PlayerPage(vm: SportsViewModel, league: League, id: String) {
                     }
                 }
             }
-            "Game Log" -> {
+            // tennis: their matches, as the scores show them (ESPN keeps no game log for a tennis player)
+            "Game Log" -> if (league.sport == "tennis") {
+                val (matches, retry) = rememberLoad("$league:$id:matches") { Espn.tennisMatches(league, id) }
+                PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) {
+                    loaded(matches, retry) { gs ->
+                        if (gs.isEmpty()) item(key = "none") { EmptyState("event", "No Matches Yet") }
+                        items(gs, key = { it.key }) { g -> com.jlees.misports.home.GameCard(g, vm.settings.showOdds, vm.follows.all) { vm.open(Page.GamePage(league, g.id, g)) } }
+                    }
+                }
+            } else {
                 val (log, retry) = rememberLoad("$league:$id:log") { Espn.gameLog(league, id) }
                 PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) { loaded(log, retry) { t -> item(key = "log") { if (t == null) EmptyState("event", "No Games Yet") else StatTableView(t, onPlayer = { gameId, _ -> vm.open(Page.GamePage(league, gameId)) }) } } }
             }
