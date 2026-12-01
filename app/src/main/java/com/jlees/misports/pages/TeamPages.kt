@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.*
@@ -15,7 +17,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.jlees.misports.Page
 import com.jlees.misports.SportsViewModel
@@ -35,13 +36,13 @@ fun LeaguePage(vm: SportsViewModel, league: League) {
     val ui = LocalUi.current
     var tab by rememberSaveable(league) { mutableStateOf("Scores") }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ui.cs.secondaryContainer), contentAlignment = Alignment.Center) {
-                Sym(league.icon, 26f, ui.cs.onSecondaryContainer)
-            }
-            Txt(if (vm.follows.isFollowed(league)) "Every game is on your scores" else "Follow for every game, or pick teams", 13f, ui.cs.onSurfaceVariant, ui.regular,
-                Modifier.padding(start = 16.dp).weight(1f), maxLines = 2, lineHeight = 18f)
-            FollowButton(vm.follows.isFollowed(league)) { vm.toggleFollow(league) }
+        PageHeader(
+            leading = { Box(Modifier.size(72.dp).clip(androidx.compose.foundation.shape.CircleShape).background(ui.cs.secondaryContainer), contentAlignment = Alignment.Center) { Sym(league.icon, 40f, ui.cs.onSecondaryContainer) } },
+            trailing = { Row { PinAllButton(vm, vm.follows.isPinned(league), league.title) { vm.togglePin(league) }; FollowStar(vm.follows.isFollowed(league), league.title) { vm.toggleFollow(league) } } },
+        ) {
+            // its name here, as a team's and player's pages have theirs (the sheet's title only says "League")
+            Txt(league.title, 22f, ui.cs.onSurface, ui.extrabold, maxLines = 2, lineHeight = 26f)
+            Txt(listOfNotNull(league.gender, if (vm.follows.isFollowed(league)) "Every game is on your scores" else "Follow for every game, or pick teams").joinToString(" · "), 13f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 2, lineHeight = 18f)
         }
         val tabs = when {
             league.hasTeams -> listOf("Scores", "Teams", "Standings")
@@ -53,7 +54,13 @@ fun LeaguePage(vm: SportsViewModel, league: League) {
             when (t) {
                 "Teams" -> {
                     val (teams, retry) = rememberLoad(league) { Espn.teams(league) }
-                    PageList { loaded(teams, retry) { list -> items(list, key = { it.key }) { tm -> TeamRow(vm, tm, tm.abbrev) { vm.open(Page.TeamPage(tm)) } } } }
+                    PageList {
+                        loaded(teams, retry) { list ->
+                            // a league whose teams ESPN doesn't list (college field hockey): its games still open each team
+                            if (list.isEmpty()) item(key = "none") { EmptyState("groups", "No Teams Listed") }
+                            items(list, key = { it.key }) { tm -> TeamRow(vm, tm, tm.abbrev) { vm.open(Page.TeamPage(tm)) } }
+                        }
+                    }
                 }
                 "Standings" -> {
                     val (st, retry) = rememberLoad(league) { Espn.standings(league) }
@@ -65,7 +72,7 @@ fun LeaguePage(vm: SportsViewModel, league: League) {
                     }
                     PageList {
                         loaded(table, retry) { tb -> item(key = "t") { StatTableView(tb) } }
-                        item(key = "src") { Txt("From Jolpica", 11f, ui.cs.onSurfaceVariant, ui.regular, Modifier.listInset().padding(start = 4.dp, top = 8.dp)) }
+                        item(key = "src") { SourceLine("Jolpica") }
                     }
                 }
                 else -> {
@@ -81,14 +88,6 @@ fun LeaguePage(vm: SportsViewModel, league: League) {
             }
         }
     }
-}
-
-/** Follow (filled) or Following (tonal, with a filled star), for a team, a player or a league. */
-@Composable
-fun FollowButton(followed: Boolean, onClick: () -> Unit) {
-    val ui = LocalUi.current
-    if (followed) FilledTonalButton(onClick = onClick, Modifier.height(40.dp)) { Sym("star_fill", 18f, ui.cs.onSecondaryContainer, Modifier.padding(end = 6.dp)); Txt("Following", 14f, ui.cs.onSecondaryContainer, ui.bold) }
-    else Button(onClick = onClick, Modifier.height(40.dp)) { Sym("star", 18f, ui.cs.onPrimary, Modifier.padding(end = 6.dp)); Txt("Follow", 14f, ui.cs.onPrimary, ui.bold) }
 }
 
 /** Standings tables; [mine]: the team to light up. Tapping a team opens it. */
@@ -118,13 +117,9 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
     val ti = (info as? Load.Done)?.value
     Column(Modifier.fillMaxSize()) {
         // header: logo, name, record and place, and the follow button
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Logo(ti?.team?.logo ?: team.logo, team.name, 56.dp)
-            Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                Txt(team.name, 18f, ui.cs.onSurface, ui.bold, maxLines = 2)
-                Txt(listOfNotNull(ti?.record, ti?.standing).joinToString(" · ").ifEmpty { team.league.title }, 13f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 2, lineHeight = 18f)
-            }
-            FollowButton(vm.follows.isFollowed(team)) { vm.toggleFollow(team) }
+        PageHeader(leading = { Logo(ti?.team?.logo ?: team.logo, team.name, 88.dp) }, trailing = { Row { PinAllButton(vm, vm.follows.isPinned(team), team.short.ifEmpty { team.name }) { vm.togglePin(team) }; FollowStar(vm.follows.isFollowed(team), team.name) { vm.toggleFollow(team) } } }) {
+            Txt(team.name, 20f, ui.cs.onSurface, ui.extrabold, maxLines = 3)
+            Txt(listOfNotNull(ti?.record, ti?.standing).joinToString(" · ").ifEmpty { team.league.title }, 13f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 2, lineHeight = 18f)
         }
         // SofaScore's order: an overview first, then matches, squad, standings, stats, news (and the NFL's depth chart)
         Tabs(listOfNotNull("Details", "Games", "Roster", "Depth Chart".takeIf { team.league == League.NFL }, "Standings", "Stats", "News"), tab) { tab = it }
@@ -137,17 +132,18 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                         val next = games.firstOrNull { it.state != GameState.FINAL }?.let { n -> vm.scores.boards.values.firstNotNullOfOrNull { b -> b.games.firstOrNull { it.id == n.id } } ?: n }
                         val past = games.filter { it.state == GameState.FINAL }
                         if (next != null) {
-                            item(key = "h:next") { GroupHeader(if (next.state == GameState.LIVE) "Now" else "Next Game") }
+                            item(key = "h:next") { Heading(if (next.state == GameState.LIVE) "Now" else "Next Game") }
                             item(key = "next") { GameCard(next, vm.settings.showOdds, vm.follows.all, featured = next.state == GameState.LIVE) { vm.open(Page.GamePage(next.league, next.id, next)) } }
                         }
                         if (past.isNotEmpty()) {
-                            item(key = "h:form") { GroupHeader("Form") }
-                            item(key = "form") { FormStrip(past.takeLast(5), team) }
-                            item(key = "h:last") { GroupHeader("Last Game") }
+                            item(key = "h:form") { Heading("Form") }
+                            item(key = "form") { FormStrip(past.takeLast(5), team) { g -> vm.open(Page.GamePage(g.league, g.id, g)) } }
+                            item(key = "h:last") { Heading("Last Game") }
                             item(key = "last") { past.last().let { g -> GameCard(g, vm.settings.showOdds, vm.follows.all) { vm.open(Page.GamePage(g.league, g.id, g)) } } }
                         }
                         if (games.isEmpty()) item(key = "none") { EmptyState("event", "No Games Scheduled") }
                         ti?.standing?.let { st -> item(key = "st") { InfoRow("Standing", listOfNotNull(st, ti.record).joinToString(" · ")) } }
+                        item(key = "league") { InfoRow("League", team.league.title) { vm.open(Page.LeaguePage(team.league)) } }
                     }
                 }
             }
@@ -163,7 +159,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                                 FollowRow(p.photo, p.name, p.line, round = true, onClick = { vm.open(Page.PlayerPage(team.league, p.id, p.name)) }) { Jersey(p.jersey) }
                             }
                         }
-                        item(key = "src") { Txt("From Sleeper", 11f, ui.cs.onSurfaceVariant, ui.regular, Modifier.listInset().padding(start = 4.dp, top = 8.dp)) }
+                        item(key = "src") { SourceLine("Sleeper") }
                     }
                 }
             }
@@ -175,9 +171,9 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                         val results = games.filter { it.state == GameState.FINAL }.asReversed()
                         if (games.isEmpty()) item(key = "none") { EmptyState("event", "No Games Scheduled") }
                         if (upcoming.isNotEmpty()) item(key = "h:up") { GroupHeader("Coming Up") }
-                        items(upcoming, key = { "u:${it.id}" }) { g -> ScheduleRow(g, team) { vm.open(Page.GamePage(g.league, g.id, g)) } }
+                        items(upcoming, key = { "u:${it.id}" }) { g -> SeasonGame(vm, g) }
                         if (results.isNotEmpty()) item(key = "h:res") { GroupHeader("Results") }
-                        items(results, key = { "r:${it.id}" }) { g -> ScheduleRow(g, team) { vm.open(Page.GamePage(g.league, g.id, g)) } }
+                        items(results, key = { "r:${it.id}" }) { g -> SeasonGame(vm, g) }
                     }
                 }
             }
@@ -231,31 +227,6 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
     }
 }
 
-/** A game in a team's season: the date, the opponent (vs at home, at away), and the result or start time. */
-@Composable
-private fun ScheduleRow(g: Game, team: Team, onClick: () -> Unit) {
-    val ui = LocalUi.current
-    val ctx = LocalContext.current
-    val zone = ZoneId.systemDefault()
-    val me = g.sides.firstOrNull { it.id == team.id }
-    val them = g.sides.firstOrNull { it.id != team.id }
-    Row(Modifier.fillMaxWidth().listRow().touchable(onClick = onClick).padding(horizontal = 15.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.width(92.dp)) {
-            Txt(shortDate(g.start, zone, LocalDate.now()), 12f, ui.cs.primary, ui.semibold, maxLines = 1)
-            if (g.state == GameState.PRE) Txt(statusLine(g, zone, android.text.format.DateFormat.is24HourFormat(ctx)), 12f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 1)
-        }
-        Txt(if (me?.home == true) "vs" else "at", 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(22.dp))
-        Logo(them?.logo, them?.name ?: "", 24.dp)
-        Txt(them?.short ?: g.title ?: "", 15f, ui.cs.onSurface, ui.bold, Modifier.padding(start = 10.dp).weight(1f), maxLines = 1)
-        val result = when (g.state) {
-            GameState.FINAL -> "${if (me?.winner == true) "W" else if (them?.winner == true) "L" else "T"} ${me?.score ?: ""}-${them?.score ?: ""}"
-            GameState.LIVE -> "${me?.score ?: 0}-${them?.score ?: 0} · ${g.status}"
-            GameState.PRE -> ""
-        }
-        Txt(result, 14f, if (g.state == GameState.LIVE) ui.cs.primary else if (me?.winner == true) ui.cs.onSurface else ui.cs.onSurfaceVariant, ui.extrabold, Modifier.padding(start = 8.dp), align = TextAlign.End, maxLines = 1)
-    }
-}
-
 @Composable
 private fun InjuryRow(i: Injury, onClick: () -> Unit) {
     val ui = LocalUi.current
@@ -277,12 +248,12 @@ private fun Jersey(n: String?) {
 
 /**
  * The last few results as letters in coloured squares, oldest first (SofaScore's form): W in the accent, L in the
- * error colour, T in grey. Each opens its game.
+ * error colour, T in grey. Each opens its game (a 48dp target around the 30dp square).
  */
 @Composable
-private fun FormStrip(games: List<Game>, team: Team) {
+private fun FormStrip(games: List<Game>, team: Team, onOpen: (Game) -> Unit) {
     val ui = LocalUi.current
-    Row(Modifier.listInset().padding(start = 4.dp, top = 2.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.listInset().padding(bottom = 2.dp)) {
         games.forEach { g ->
             val me = g.sides.firstOrNull { it.id == team.id }
             val them = g.sides.firstOrNull { it.id != team.id }
@@ -291,7 +262,16 @@ private fun FormStrip(games: List<Game>, team: Team) {
                 them?.winner == true -> Triple("L", ui.cs.error, ui.cs.onError)
                 else -> Triple("T", ui.cs.outline, ui.cs.surface)
             }
-            Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(bg), contentAlignment = Alignment.Center) { Txt(letter, 14f, fg, ui.extrabold, scaled = false) }
+            // a screen reader hears the result and who it was against, not just the letter
+            val said = "${when (letter) { "W" -> "Won"; "L" -> "Lost"; else -> "Tied" }} vs ${them?.short ?: ""}"
+            // 30dp to see, 48dp to tap
+            Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).touchable { onOpen(g) }.semantics(mergeDescendants = true) { contentDescription = said }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(bg), contentAlignment = Alignment.Center) { Txt(letter, 14f, fg, ui.extrabold, scaled = false) }
+            }
         }
     }
 }
+
+/** A game in a team's season: the match row (with its date, as every game not today has). */
+@Composable
+private fun SeasonGame(vm: SportsViewModel, g: Game) = GameCard(g, vm.settings.showOdds, vm.follows.all) { vm.open(Page.GamePage(g.league, g.id, g)) }

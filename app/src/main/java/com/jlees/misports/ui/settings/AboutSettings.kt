@@ -1,5 +1,5 @@
-// Settings › About: mi. Sports itself (its version and updates), then help (learning it, then reaching out), then the
-// fine print (privacy, source, credits).
+// Settings › About: mi. Sports itself (its version and updates), then help (learning it, reaching out, the other mi.
+// apps in one row), then the fine print (privacy, source, credits).
 package com.jlees.misports.ui.settings
 
 import android.content.Intent
@@ -17,10 +17,10 @@ import com.jlees.misports.SportsViewModel
 import com.jlees.misports.Sheet
 import com.jlees.misports.ui.common.*
 import com.jlees.misports.update.REPO
+import com.jlees.misports.launcher.AppIconPreview
 
 private const val SOURCE_URL = "https://github.com/$REPO"
 private const val GUIDE_URL = "https://mi-app-hub.github.io/mi-sports/user"
-private const val NEW_ISSUE_URL = "$SOURCE_URL/issues/new"
 private const val PRIVACY_URL = "https://mi-app-hub.github.io/mi-sports/privacy"
 
 fun aboutSection(vm: SportsViewModel) = SettingsSection("about", "About", "info", "Updates, help, feedback, credits", listOf(
@@ -33,17 +33,16 @@ fun aboutSection(vm: SportsViewModel) = SettingsSection("about", "About", "info"
         Item("toolbar", "Gesture Walkthrough", "Try every swipe, step by step", onClick = { vm.sheet = Sheet.NONE; vm.updateSettings { copy(walkthroughSeen = false) } })
     },
     SettingsRow("User Guide", "help how to") { LinkItem("help", "User Guide", "Every gesture, tool and setting", GUIDE_URL) },
-    SettingsRow("Report a Bug or Suggest a Feature", "feedback issue bug report feature request idea github problem") {
-        LinkItem("bug_report", "Report a Bug or Suggest a Feature", "Open a new issue on GitHub", NEW_ISSUE_URL)
+    // GitHub issue forms with the version filled in (mi-brand §10 Feedback); nothing is sent until it's submitted there
+    SettingsRow("Report a Bug", "feedback issue bug report problem crash broken github") {
+        LinkItem("bug_report", "Report a Bug", "Tell us what isn't working, on GitHub", com.jlees.misports.logic.Feedback.bugReport(BuildConfig.VERSION_NAME))
     },
-    // every other mi. app in mi-brand's family table, released or not: each opens the app if it's installed, else its
-    // docs site (an app not out yet has its page at the same address once it is)
-    SettingsHeading("More mi. Apps"),
-    SettingsRow("mi. Browser", "more mi apps other family browser web internet") { AppItem(com.jlees.misports.R.drawable.ic_family_browser, "mi. Browser", "A simple, private browser built around one Pill", "browser") },
-    SettingsRow("mi. Notes", "more mi apps other family notes writing") { AppItem(com.jlees.misports.R.drawable.ic_family_notes, "mi. Notes", "Notes in folders on one calm page", "notes") },
-    SettingsRow("mi. Budget", "more mi apps other family budget money purchases") { AppItem(com.jlees.misports.R.drawable.ic_family_budget, "mi. Budget", "Your purchases, budgets and subscriptions, private on your phone", "budget") },
-    SettingsRow("mi. Edits", "more mi apps other family edits video audio editor") { AppItem(com.jlees.misports.R.drawable.ic_family_edits, "mi. Edits", "A simple, private video and audio editor", "edits") },
-    SettingsRow("mi. Weather", "more mi apps other family weather forecast") { AppItem(com.jlees.misports.R.drawable.ic_family_weather, "mi. Weather", "Every detail of the weather where you are, all inside the app", "weather") },
+    SettingsRow("Suggest a Feature", "feedback feature request idea suggestion github") {
+        LinkItem("star", "Suggest a Feature", "Share an idea for mi. Sports, on GitHub", com.jlees.misports.logic.Feedback.featureRequest(BuildConfig.VERSION_NAME))
+    },
+    // every other mi. app in mi-brand's family table, released or not, folded into one row (opened, each opens the app
+    // if it's installed, else its docs site: an app not out yet has its page at the same address once it is)
+    SettingsRow("More mi. Apps", "more mi apps other family " + FAMILY.joinToString(" ") { "${it.name} ${it.keywords}" }.lowercase()) { FamilyItem() },
     SettingsHeading("Legal & Credits"),
     SettingsRow("Privacy Policy", "privacy data collection policy network") { LinkItem("shield", "Privacy Policy", "mi. Sports collects no personal data", PRIVACY_URL) },
     SettingsRow("Source Code", "github open source") { LinkItem("code", "Source Code", "github.com/$REPO", SOURCE_URL) },
@@ -98,30 +97,31 @@ private fun SourcesItem() {
     }
 }
 
+/** Another mi. app: its launcher icon (`ic_family_<slug>.xml`, a copy of that app's), its name and one line, words to find it by. */
+private class FamilyApp(val icon: Int, val name: String, val line: String, val slug: String, val keywords: String)
+
+private val FAMILY = listOf(
+    FamilyApp(com.jlees.misports.R.drawable.ic_family_browser, "mi. Browser", "A simple, private browser built around one Pill", "browser", "web internet"),
+    FamilyApp(com.jlees.misports.R.drawable.ic_family_notes, "mi. Notes", "Notes in folders on one calm page", "notes", "writing"),
+    FamilyApp(com.jlees.misports.R.drawable.ic_family_budget, "mi. Budget", "Your purchases, budgets and subscriptions, private on your phone", "budget", "money purchases"),
+    FamilyApp(com.jlees.misports.R.drawable.ic_family_edits, "mi. Edits", "A simple, private video and audio editor", "edits", "video audio editor"),
+    FamilyApp(com.jlees.misports.R.drawable.ic_family_weather, "mi. Weather", "Every detail of the weather where you are, all inside the app", "weather", "forecast"),
+)
+
 /**
- * Another mi. app: its launcher icon (its glyph in its colour on the icon's near-black: that app's icon, the one place
- * another app's colour shows here), its name and one line. Tap: the app itself if it's installed, else its docs site.
+ * More mi. Apps: one row naming them; opened, a row for each with its own launcher icon (its glyph in its colour on the
+ * icon's near-black). A tap opens it if it's installed (its package is in the manifest's <queries>), else its website.
  */
 @Composable
-private fun AppItem(icon: Int, name: String, line: String, slug: String) {
-    val ui = LocalUi.current
+private fun FamilyItem() {
     val ctx = LocalContext.current
-    Row(
-        Modifier.fillMaxWidth().touchable {
-            val open = ctx.packageManager.getLaunchIntentForPackage("com.jlees.mi$slug")
-                ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://mi-app-hub.github.io/mi-$slug/"))
-            runCatching { ctx.startActivity(open) }
-        }.heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-    ) {
-        androidx.compose.foundation.Image(
-            androidx.compose.ui.res.painterResource(icon), null,
-            Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(androidx.compose.ui.graphics.Color(0xFF0D0D0F)).scale(1.5f),
-        )
-        Column(Modifier.weight(1f).padding(start = 16.dp, end = 8.dp)) {
-            Txt(name, 16f, ui.cs.onSurface, ui.semibold)
-            Txt(line, 13f, ui.cs.onSurfaceVariant, ui.regular, Modifier.padding(top = 2.dp), lineHeight = 18f)
+    ExpandItem("apps", "More mi. Apps", FAMILY.map { it.name.removePrefix("mi. ") }.let { n -> n.dropLast(1).joinToString(", ") + " and " + n.last() }, null) { _ ->
+        FAMILY.forEach { app ->
+            OptionRow(app.name, selected = false, leading = { AppIconPreview(app.icon, androidx.compose.ui.graphics.Color(0xFF0D0D0F), 36.dp) }, detail = app.line) {
+                val open = ctx.packageManager.getLaunchIntentForPackage("com.jlees.mi${app.slug}")
+                    ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://mi-app-hub.github.io/mi-${app.slug}/"))
+                runCatching { ctx.startActivity(open) }
+            }
         }
-        Sym("open_in_new", 20f, ui.cs.onSurfaceVariant)
     }
 }

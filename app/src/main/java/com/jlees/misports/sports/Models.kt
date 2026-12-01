@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Team(
     val league: League, val id: String, val name: String, val short: String = name, val abbrev: String = "",
-    val logo: String? = null, val color: String? = null,
+    val logo: String? = null,
 ) { val key get() = "${league.name}:$id" }
 
 /**
@@ -29,11 +29,15 @@ data class Player(
 data class Side(
     val id: String, val name: String, val short: String = name, val abbrev: String = "",
     val logo: String? = null, val score: String? = null, val winner: Boolean = false, val home: Boolean = false,
-    val record: String? = null, val rank: Int? = null, val color: String? = null,
+    val record: String? = null, val rank: Int? = null,
     /** Tennis: the games in each set ("6", "7⁴"). */
     val sets: List<String> = emptyList(),
+    /** A team's score in each period so far (quarters, halves, periods, innings, sets): the game page's line score. */
+    val periods: List<String> = emptyList(),
     /** A golfer's or driver's place ("T3"); for teams, nothing. */
     val place: String? = null,
+    /** The team's colours as ESPN gives them ("002a5c"), for the game page's stat bars. */
+    val color: String? = null, val altColor: String? = null,
 )
 
 @Serializable
@@ -51,7 +55,13 @@ data class Game(
     val situation: String? = null,
     /** Which side has the ball (its id). */
     val possession: String? = null,
+    /** A baseball game on now: who's on base, the count and the outs (the game page's diamond). */
+    val diamond: Diamond? = null,
 ) {
+    /** "NBA:401585601": a game's id is only unique within its league. */
+    val key get() = "${league.name}:$id"
+    /** The day it starts on in [zone]. */
+    fun day(zone: java.time.ZoneId): java.time.LocalDate = java.time.Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
     val away get() = sides.firstOrNull { !it.home } ?: sides.getOrNull(0)
     val home get() = sides.firstOrNull { it.home } ?: sides.getOrNull(1)
     fun involves(t: Team) = t.league == league && sides.any { it.id == t.id }
@@ -59,7 +69,11 @@ data class Game(
 
 /** A day's games in one league, and when they were fetched. */
 @Serializable
-data class Scoreboard(val league: League, val day: String, val games: List<Game>, val fetchedAt: Long)
+data class Scoreboard(val league: League, val day: String, val games: List<Game>, val fetchedAt: Long) {
+    /** "NBA:20261126": where ScoresStore keeps it. */
+    val key get() = keyOf(league, day)
+    companion object { fun keyOf(l: League, day: String) = "${l.name}:$day" }
+}
 
 // ---- pages (not saved: fetched each time they open)
 
@@ -72,6 +86,29 @@ class StatRow(val name: String, val values: List<String>, val playerId: String? 
 class Play(val id: String, val text: String, val time: String, val scoring: Boolean, val score: String?, val teamId: String?)
 class Leader(val category: String, val name: String, val value: String, val playerId: String?, val teamAbbrev: String)
 class OddsFull(val provider: String, val line: String?, val overUnder: String?, val awayMoneyline: String?, val homeMoneyline: String?)
+
+/**
+ * A hockey shot on goal (or a goal) where it was taken, in ESPN's feet from centre ice: [x] along the rink (-100..100),
+ * [y] across it (-42.5..42.5), turned so it's at the end its side attacks: the away side's to the left, the home side's
+ * to the right (as the football field has the away end zone on the left).
+ */
+class RinkShot(val x: Float, val y: Float, val teamId: String?, val goal: Boolean)
+
+/**
+ * A basketball shot from the field on a 94 by 50 foot court: [along] it from the left baseline, [across] it from the
+ * top sideline, turned so it's at the basket its side attacks (the away side's on the left, the home side's on the
+ * right). [three]: from behind the arc.
+ */
+class CourtShot(val along: Float, val across: Float, val teamId: String?, val made: Boolean, val three: Boolean)
+
+/** How a soccer shot ended. */
+enum class ShotEnd { GOAL, ON_TARGET, OFF_TARGET }
+
+/**
+ * A soccer shot where it was taken, on a pitch 0..100 long and 0..100 wide, turned so it's toward the goal its side
+ * attacks: the away side's to the left, the home side's to the right.
+ */
+class PitchShot(val x: Float, val y: Float, val teamId: String?, val end: ShotEnd)
 
 class GameDetail(
     val game: Game,
@@ -86,11 +123,29 @@ class GameDetail(
     /** The home side's chance of winning after each play, 0..1, oldest first. */
     val winChance: List<Float> = emptyList(),
     val info: List<String> = emptyList(),
+    /** A football game on now: where the ball is after the last play (the game page's field). */
+    val spot: FieldSpot? = null,
+    /** A hockey game's shots on goal and goals, oldest first (the game page's rink). */
+    val rink: List<RinkShot> = emptyList(),
+    /** A basketball game's shots from the field (the game page's court). */
+    val court: List<CourtShot> = emptyList(),
+    /** A soccer game's shots (the game page's pitch). */
+    val pitch: List<PitchShot> = emptyList(),
 )
+
+/** A baseball game's bases (true: a runner on it), count and outs, as it stands. */
+@Serializable
+data class Diamond(val first: Boolean = false, val second: Boolean = false, val third: Boolean = false, val balls: Int = 0, val strikes: Int = 0, val outs: Int = 0)
+
+/**
+ * Where a football game stands: the team with the ball ([teamId]), how far it is from the end zone that team is going
+ * for, the down and the distance to gain, and ESPN's words for it ("2nd & 7 at PHI 35").
+ */
+class FieldSpot(val teamId: String, val yardsToEndzone: Int, val down: Int, val distance: Int, val text: String)
 
 class Injury(val name: String, val status: String, val note: String, val playerId: String?)
 class Article(val headline: String, val summary: String, val published: Long, val url: String?, val image: String?)
-class RosterPlayer(val id: String, val name: String, val jersey: String?, val position: String?, val photo: String?, val line: String)
+class RosterPlayer(val id: String, val name: String, val jersey: String?, val photo: String?, val line: String)
 class RosterGroup(val title: String, val players: List<RosterPlayer>)
 
 /** One standings table (a conference, a division, a whole league): column labels, then a row per team. */
@@ -107,7 +162,10 @@ class PlayerBio(
     val facts: List<Pair<String, String>>,
     /** This season's headline stats: label → value. */
     val season: List<Pair<String, String>>,
-)
+) {
+    /** The player to follow: with their team, which their games come from. */
+    fun asPlayer() = Player(league, id, name, photo, team?.id, team?.short?.ifEmpty { team.name })
+}
 
 /** A search result: a team or a player. */
 sealed interface Found {

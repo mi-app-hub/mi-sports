@@ -1,14 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- mi. Sports' themed icon (Android 13+): the trophy and dot of ic_launcher_foreground in one colour, with the cup's lip
-     and the ring round the dot truly cut out (a clip of everything except the cuts, each wound the other way). -->
+     and the ring round the dot truly cut out (a clip of everything except the cuts, each wound the other way). The trophy
+     is 12% larger than its art, inside the ring's clip, so the ring and dot stay put (as ic_launcher_foreground). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <group android:translateX="30.67" android:translateY="30.67" android:scaleX="0.467" android:scaleY="0.467">
         <group>
-            <clip-path android:pathData="M-200,-200 H300 V300 H-200 Z M26,21.5 V26.5 H74 V21.5 Z M58,78 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0 Z" />
-            <path android:fillColor="#FFFFFFFF" android:pathData="M26,12 H74 V36 Q74,60 50,62 Q26,60 26,36 Z M45,60 H55 V75 H45 Z M32,74 H68 Q72,74 72,78 V84 Q72,88 68,88 H32 Q28,88 28,84 V78 Q28,74 32,74 Z" />
-            <path android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round" android:pathData="M26,20 H17 Q11,20 12,28 Q14,42 28,47 M74,20 H83 Q89,20 88,28 Q86,42 72,47" />
+            <!-- the ring round the dot, cut (not scaled) -->
+            <clip-path android:pathData="M-200,-200 H300 V300 H-200 Z M58,78 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0 Z" />
+            <group android:pivotX="50" android:pivotY="50" android:scaleX="1.12" android:scaleY="1.12">
+                <group>
+                    <!-- the cup's lip, cut (scaled with the trophy) -->
+                    <clip-path android:pathData="M-200,-200 H300 V300 H-200 Z M26,21.5 V26.5 H74 V21.5 Z" />
+                    <path android:fillColor="#FFFFFFFF" android:pathData="M26,12 H74 V36 Q74,60 50,62 Q26,60 26,36 Z M45,60 H55 V75 H45 Z M32,74 H68 Q72,74 72,78 V84 Q72,88 68,88 H32 Q28,88 28,84 V78 Q28,74 32,74 Z" />
+                    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round" android:pathData="M26,20 H17 Q11,20 12,28 Q14,42 28,47 M74,20 H83 Q89,20 88,28 Q86,42 72,47" />
+                </group>
+            </group>
         </group>
         <path android:fillColor="#FFFFFFFF" android:pathData="M66,78 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0 Z" />
     </group>

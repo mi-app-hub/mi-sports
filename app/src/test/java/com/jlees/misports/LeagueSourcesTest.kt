@@ -34,7 +34,7 @@ class LeagueSourcesTest {
 
     @Test fun depthChartLinesUpWithTheRosterById() {
         val sleeper = parsePlayers(fixture("sleeper/players.json").byteInputStream())
-        val roster = listOf(RosterGroup("Defense", listOf(RosterPlayer("16802", "DeMarcus Lawrence", "0", "DE", null, ""), RosterPlayer("999", "Not In Sleeper", "1", "S", null, ""))))
+        val roster = listOf(RosterGroup("Defense", listOf(RosterPlayer("16802", "DeMarcus Lawrence", "0", null, ""), RosterPlayer("999", "Not In Sleeper", "1", null, ""))))
         val chart = depthChart(roster, sleeper)
         assertEquals(listOf("LOLB"), chart.map { it.title })
         assertEquals("LOLB1", chart.single().players.single().line)

@@ -20,7 +20,7 @@ const PROJECT_STRUCTURE = `
 │       │   ├── home/                # The timeline, the calendar, match rows, the main bar
 │       │   ├── pages/               # Following, leagues, teams, players, games
 │       │   ├── live/                # Notifications, the background check and alarms, the live notification
-│       │   ├── widgets/             # Following, One Team, League Scoreboard, Standings
+│       │   ├── widgets/             # Following, Team, Player, League (scrolling), Standings
 │       │   ├── onboarding/          # The gesture walkthrough
 │       │   ├── update/              # GitHub release checks and installs, What's New
 │       │   ├── data/ logic/         # Settings, JSON storage, backups; accent colours

@@ -13,6 +13,11 @@ interface Choice { val label: String }
     @SerialName("light") LIGHT("Light"), @SerialName("dark") DARK("Dark"), @SerialName("system") SYSTEM("System")
 }
 
+/** Look & Feel › App Icon: the home-screen icon on near-black or near-white (launcher/AppIcon.kt). */
+@Serializable enum class AppIconStyle(override val label: String) : Choice {
+    @SerialName("dark") DARK("Dark"), @SerialName("light") LIGHT("Light"),
+}
+
 /** Look & Feel › List Style: each game and row its own rounded card, or one table of rows. */
 @Serializable enum class ListStyle(override val label: String) : Choice { @SerialName("cards") CARDS("Cards"), @SerialName("table") TABLE("Table") }
 
@@ -45,6 +50,8 @@ data class Settings(
     val pureBlack: Boolean = false,
     /** mi. Sports' basketball orange by default, its icon's colour. */
     val accentColor: String = com.jlees.misports.logic.APP_COLOR,
+    /** The home-screen icon: the trophy on near-black (as every mi. icon) or on near-white. */
+    val appIcon: AppIconStyle = AppIconStyle.DARK,
     val hapticFeedback: Boolean = true,
     val cornerRadius: Int = 28, // 0 | 12 | 28
     val uiPadding: Spacing = Spacing.NORMAL,
@@ -73,7 +80,7 @@ data class Settings(
     // ---- Gestures
     /** Holding the home Pill opens search. */
     val longPressSearch: Boolean = true,
-    /** Pulling down at the top of the scores refreshes them. */
+    /** Pulling down at the top of a game's page refreshes it (the home timeline has its refresh button instead). */
     val pullToRefresh: Boolean = true,
     /** The walkthrough was shown (or skipped). */
     val walkthroughSeen: Boolean = false,

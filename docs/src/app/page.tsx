@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "framer-motion";
+import { getAssetPath } from "@/lib/asset";
 import { Download, ChevronRight, Zap, Shield, Sparkles, Check, Star, Trophy } from "lucide-react";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
@@ -70,7 +71,7 @@ export default function Home() {
           tag="Timeline"
           tagColor="text-primary bg-primary-container border-primary/20"
           title="Today first. Years either way."
-          description="The scores open at today. Scroll up through past results, down through games to come: three years back and a year ahead, each day split by league. A game that's on now is bigger and tinted, with a LIVE badge, so it's easy to spot."
+          description="The scores open at today. Scroll up through past results, down through games to come: three years back and a year ahead, each day split by league. A game that's on now is bigger, with a red LIVE badge, so it's easy to spot."
           bullets={[
             "Your teams and players first",
             "Live scores refresh every 15, 30 or 60 seconds",
@@ -160,7 +161,11 @@ export default function Home() {
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 max-w-5xl mx-auto">
           {MORE_APPS.map((a) => (
             <a key={a.name} href={a.site} className="flex items-center gap-4 p-5 rounded-3xl bg-surface-container hover:bg-surface-container-high transition-colors">
-              <img src={a.icon} alt={`${a.name} icon`} className="w-14 h-14 rounded-2xl shrink-0" />
+              {/* its initial shows if its icon is ever missing */}
+              <span className="relative w-14 h-14 rounded-2xl shrink-0 bg-[#0D0D0F] text-on-primary-container flex items-center justify-center font-black text-xl overflow-hidden">
+                {a.name.replace("mi. ", "").charAt(0)}
+                <img src={a.icon} alt={`${a.name} icon`} className="absolute inset-0 w-full h-full" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+              </span>
               <span className="min-w-0">
                 <span className="block font-extrabold text-lg">{a.name}</span>
                 <span className="block text-sm text-on-surface-variant">{a.line}</span>
@@ -177,18 +182,21 @@ export default function Home() {
   );
 }
 
-/** Every other mi. app (the family table in the mi-brand skill), released or not, each linking to its own site. */
+/**
+ * Every other mi. app (the family table in the mi-brand skill), released or not, each linking to its own site. Their
+ * icons are copies of each app's docs/public/icon.png at 192px (public/apps/), refreshed when an app's icon changes.
+ */
 const MORE_APPS = [
   { name: "mi. Browser", line: "A simple, private browser built around one Pill", slug: "browser" },
   { name: "mi. Notes", line: "Notes in folders on one calm page", slug: "notes" },
   { name: "mi. Budget", line: "Your purchases, budgets and subscriptions, private on your phone", slug: "budget" },
   { name: "mi. Edits", line: "A simple, private video and audio editor", slug: "edits" },
   { name: "mi. Weather", line: "Every detail of the weather where you are, all inside the app", slug: "weather" },
-].map((a) => ({ ...a, site: `https://mi-app-hub.github.io/mi-${a.slug}/`, icon: `https://mi-app-hub.github.io/mi-${a.slug}/icon.png` }));
+].map((a) => ({ ...a, site: `https://mi-app-hub.github.io/mi-${a.slug}/`, icon: getAssetPath(`/apps/mi-${a.slug}.png`) }));
 
 /** The leagues mi. Sports covers. */
 function Leagues() {
-  const leagues = ["NFL", "NBA", "MLB", "NHL", "WNBA", "College Football", "College Basketball", "Premier League", "MLS", "LaLiga", "Bundesliga", "Serie A", "Champions League", "Formula 1", "PGA Tour", "ATP & WTA Tennis", "UFC"];
+  const leagues = ["NFL", "NBA", "MLB", "NHL", "WNBA", "UFL", "G League", "College Football", "Men's College Basketball", "Women's College Basketball", "College Baseball", "Men's College Hockey", "Women's College Hockey", "Women's College Volleyball", "Women's College Field Hockey", "Premier League", "LaLiga", "Bundesliga", "Serie A", "Ligue 1", "MLS", "NWSL", "Liga MX", "Champions League", "Europa League", "World Cup", "Six Nations", "Premiership Rugby", "NRL", "AFL", "Lacrosse", "Formula 1", "IndyCar", "NASCAR", "PGA Tour", "LPGA", "DP World Tour", "LIV Golf", "ATP & WTA Tennis", "UFC", "Bellator"];
   return (
     <section className="max-w-6xl mx-auto px-6">
       <motion.div

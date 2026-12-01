@@ -1,8 +1,8 @@
 // The home page: the games you follow, and nothing else, as one timeline. It opens at today; scroll up through what's
 // past, down through what's to come, more months arriving as you near either end (three years back, one ahead). The day
-// in view heads the page ("Yesterday", "Sat, Nov 28", "2 games"), with Today to come back; games on now are a size up.
+// in view heads the page ("Yesterday", "Saturday", "Dec 12"; each day in the list is headed in full, "Saturday, November 28"), with Today to come back; games on now are a size up.
 // A chip per league you follow anything in (when there's more than one). The Pill at the bottom searches, follows, and
-// opens the calendar and the rest.
+// opens the calendar and the rest; the header's arrow refreshes.
 package com.jlees.misports.home
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -11,15 +11,19 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.jlees.misports.Chip
 import com.jlees.misports.Page
@@ -30,6 +34,7 @@ import com.jlees.misports.sports.*
 import com.jlees.misports.ui.common.*
 import com.jlees.misports.ui.homeBackground
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -118,7 +123,7 @@ fun HomeScreen(vm: SportsViewModel, statusDp: Float, navDp: Float, imeDp: () -> 
 }
 
 private fun rowKey(r: Row): String = when (r) {
-    is Row.Day -> "d:${r.day}"; is Row.LeagueRow -> "l:${r.day}:${r.league}"; is Row.GameRow -> "g:${r.game.league}:${r.game.id}"; is Row.NothingToday -> "none:${r.day}"
+    is Row.Day -> "d:${r.day}"; is Row.LeagueRow -> "l:${r.day}:${r.league}"; is Row.GameRow -> "g:${r.game.key}"; is Row.NothingToday -> "none:${r.day}"
 }
 
 @Composable
@@ -130,17 +135,27 @@ private fun Header(vm: SportsViewModel, day: LocalDate, rows: List<Row>) {
     val games = rows.filterIsInstance<Row.GameRow>().filter { it.day == day }.map { it.game }
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Txt(timelineDay(day, vm.today), 30f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
+            Txt(shortDay(day, vm.today), 30f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
             val ago = if (vm.follows.all.isEmpty || day != vm.today) null else vm.fetchedAt()?.let { updatedAgo(it, now) }
             Txt(listOfNotNull(countLine(games), ago).joinToString(" · "), 13f, ui.cs.onSurfaceVariant, ui.regular, lineHeight = 18f, maxLines = 1)
         }
         // scrolled away from today: one tap back to it
-        if (day != vm.today) Box(
-            Modifier.height(40.dp).clip(CircleShape).background(ui.cs.secondaryContainer).touchable { vm.goToday() }.padding(horizontal = 16.dp),
-            contentAlignment = Alignment.Center,
-        ) { Txt("Today", 14f, ui.cs.onSecondaryContainer, ui.semibold) }
+        if (day != vm.today) TodayButton { vm.goToday() }
+        // Refresh: everything showing, now; a turn of the arrow says it heard
+        if (!vm.follows.all.isEmpty) {
+            val scope = rememberCoroutineScope()
+            val turn = remember { androidx.compose.animation.core.Animatable(0f) }
+            androidx.compose.material3.IconButton(onClick = {
+                vm.refreshNow()
+                scope.launch { turn.animateTo(turn.value + 360f, Motion.enter(400)) }
+            }) { Sym("refresh", 24f, ui.cs.onSurfaceVariant, Modifier.graphicsLayer { rotationZ = turn.value }, label = "Refresh") }
+        }
     }
 }
+
+/** Back to today (the home header, the calendar): a tonal chip. */
+@Composable
+fun TodayButton(onClick: () -> Unit) = ChipButton("Today", on = false, tonal = true, onClick = onClick)
 
 /** All, then each league you follow anything in; only when there's more than one to choose between. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -159,80 +174,113 @@ private fun Chips(vm: SportsViewModel) {
 }
 
 @Composable
-fun ChipButton(label: String, on: Boolean, onClick: () -> Unit) {
+fun ChipButton(label: String, on: Boolean, tonal: Boolean = false, onClick: () -> Unit) {
     val ui = LocalUi.current
-    val bg by androidx.compose.animation.animateColorAsState(if (on) ui.cs.primaryContainer else ui.cs.surfaceContainerHigh, label = "chip")
+    val bg by androidx.compose.animation.animateColorAsState(if (on) ui.cs.primaryContainer else if (tonal) ui.cs.secondaryContainer else ui.cs.surfaceContainerHigh, label = "chip")
     val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Box(
         Modifier.pressScale(press).height(40.dp).clip(CircleShape).background(bg).touchable(source = press, onClick = onClick).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
-    ) { Txt(label, 14f, if (on) ui.cs.onPrimaryContainer else ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1) }
+    ) { Txt(label, 14f, if (on) ui.cs.onPrimaryContainer else if (tonal) ui.cs.onSecondaryContainer else ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1) }
 }
 
 /**
  * The timeline: every day with a game you follow, oldest at the top. Scroll up for what's past, down for what's to come;
  * games on now are drawn a size up. With nothing followed, a way to start; offline with nothing saved, Try Again.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Timeline(vm: SportsViewModel, rows: List<Row>, list: androidx.compose.foundation.lazy.LazyListState, navDp: Float) {
     val ui = LocalUi.current
     val follows = vm.follows.all
-    val content: @Composable () -> Unit = {
-        LazyColumn(
-            Modifier.fillMaxSize(), list,
-            contentPadding = PaddingValues(start = listSides(), end = listSides(), top = 8.dp, bottom = (navDp + 120).dp),
-            verticalArrangement = Arrangement.spacedBy(listGap().dp),
-        ) {
-            when {
-                follows.isEmpty -> item(key = "start") {
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        EmptyState("star", "Nothing Followed Yet")
-                        FilledTonalButton(onClick = { vm.open(Page.Leagues, fromPlus = true) }, Modifier.padding(top = 16.dp).height(48.dp)) {
-                            Txt("Follow Teams, Players or Leagues", 15f, ui.cs.onSecondaryContainer, ui.bold)
-                        }
+    LazyColumn(
+        Modifier.fillMaxSize(), list,
+        contentPadding = PaddingValues(start = listSides(), end = listSides(), top = 8.dp, bottom = (navDp + 120).dp),
+        verticalArrangement = Arrangement.spacedBy(listGap().dp),
+    ) {
+        when {
+            follows.isEmpty -> item(key = "start") { com.jlees.misports.pages.NothingFollowed { vm.searchAll() } }
+            vm.offline && rows.size <= 2 -> item(key = "offline") { Unreachable { vm.refreshNow() } }
+            rows.size <= 2 && vm.loadingMonths.isNotEmpty() -> item(key = "skeleton") { SkeletonRows() }
+            else -> itemsIndexed(rows, key = { _, r -> rowKey(r) }) { i, r ->
+                Box((if (r is Row.GameRow) Modifier.animateItem() else Modifier).fillMaxWidth().todayBand(r.day == vm.today, rows.getOrNull(i - 1)?.day != r.day, rows.getOrNull(i + 1)?.day != r.day)) {
+                when (r) {
+                    is Row.Day -> Row(Modifier.listInset().padding(start = 4.dp, top = 18.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Txt(dayHeading(r.day, vm.today), 15f, if (r.day == vm.today) ui.cs.primary else ui.cs.onSurface, ui.extrabold, maxLines = 1)
+                        if (r.count > 0) Txt(if (r.count == 1) "1 game" else "${r.count} games", 12f, ui.cs.onSurfaceVariant, ui.regular, Modifier.padding(start = 8.dp))
+                    }
+                    // the league's name opens its page
+                    is Row.LeagueRow -> Row(Modifier.listInset().clip(RoundedCornerShape(12.dp)).touchable { vm.open(Page.LeaguePage(r.league)) }.padding(start = 4.dp, top = 6.dp, bottom = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(22.dp).clip(CircleShape).background(rowTileColor()), contentAlignment = Alignment.Center) { Sym(r.league.icon, 14f, ui.cs.onSurfaceVariant) }
+                        Txt(r.league.title, 13f, ui.cs.onSurface, ui.semibold, Modifier.padding(start = 8.dp), maxLines = 1)
+                    }
+                    is Row.NothingToday -> Txt("No games today", 14f, ui.cs.onSurfaceVariant, ui.regular, Modifier.listInset().padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
+                    is Row.GameRow -> GameCard(r.game, vm.settings.showOdds, follows, featured = r.game.state == GameState.LIVE, dayShown = true) {
+                        vm.open(Page.GamePage(r.game.league, r.game.id, r.game))
                     }
                 }
-                vm.offline && rows.size <= 2 -> item(key = "offline") { Unreachable { vm.pullRefresh() } }
-                rows.size <= 2 && vm.loadingMonths.isNotEmpty() -> item(key = "skeleton") { SkeletonRows() }
-                else -> items(rows, key = ::rowKey) { r ->
-                    when (r) {
-                        is Row.Day -> Row(Modifier.listInset().padding(start = 4.dp, top = 18.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Txt(timelineDay(r.day, vm.today), 15f, if (r.day == vm.today) ui.cs.primary else ui.cs.onSurface, ui.extrabold, maxLines = 1)
-                            if (r.count > 0) Txt(if (r.count == 1) "1 game" else "${r.count} games", 12f, ui.cs.onSurfaceVariant, ui.regular, Modifier.padding(start = 8.dp))
-                        }
-                        is Row.LeagueRow -> Row(Modifier.listInset().padding(start = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(22.dp).clip(CircleShape).background(rowTileColor()), contentAlignment = Alignment.Center) { Sym(r.league.icon, 14f, ui.cs.onSurfaceVariant) }
-                            Txt(r.league.title, 13f, ui.cs.onSurface, ui.semibold, Modifier.padding(start = 8.dp), maxLines = 1)
-                        }
-                        is Row.NothingToday -> Txt("No games today", 14f, ui.cs.onSurfaceVariant, ui.regular, Modifier.listInset().padding(start = 4.dp, top = 4.dp, bottom = 8.dp))
-                        is Row.GameRow -> GameCard(r.game, vm.settings.showOdds, follows, Modifier.animateItem(), featured = r.game.state == GameState.LIVE) {
-                            vm.open(Page.GamePage(r.game.league, r.game.id, r.game))
-                        }
-                    }
                 }
             }
         }
     }
-    if (vm.settings.pullToRefresh && !follows.isEmpty) PullToRefreshBox(vm.refreshing, onRefresh = { vm.pullRefresh() }, Modifier.fillMaxSize()) { content() }
-    else Box(Modifier.fillMaxSize()) { content() }
+}
+
+/**
+ * Today's rows on a wash of the accent: one rounded card from its heading to its last game, with a soft shadow for depth, so today is easy to find while scrolling, games or not. Each row draws its slice of the one
+ * shape (reaching over the gap below it; the shape's open ends run on past the row, cut off by the clip), so the slices
+ * meet as one. Rounded by Corners; in Table lists, which run edge to edge, set in a little so the corners show.
+ */
+@Composable
+private fun Modifier.todayBand(on: Boolean, first: Boolean, last: Boolean): Modifier {
+    if (!on) return this
+    val ui = LocalUi.current
+    val fill = ui.cs.primary.copy(alpha = if (ui.isDark) 0.13f else 0.09f)
+    val shadow = androidx.compose.ui.graphics.Color.Black.copy(alpha = if (ui.isDark) 0.5f else 0.12f)
+    val gap = listGap().dp
+    val r = ui.radius.coerceAtMost(28).dp
+    val inset = if (ui.tableLists) 8.dp else 0.dp
+    // built once per size (drawWithCache), not on every draw
+    return drawWithCache {
+        val rad = r.toPx(); val x = inset.toPx(); val blur = 6.dp.toPx(); val drop = 2.dp.toPx()
+        val h = size.height + if (last) 0f else gap.toPx()
+        // starts below the heading's 18dp of space above it, leaving it the 10dp a game row has under its last line, so
+        // the card's content sits evenly inside it
+        val top = if (first) 8.dp.toPx() else -2 * rad - 2 * blur
+        val bottom = if (last) h else h + 2 * rad + 2 * blur
+        val band = androidx.compose.ui.graphics.Path().apply {
+            addRoundRect(androidx.compose.ui.geometry.RoundRect(x, top, size.width - x, bottom, androidx.compose.ui.geometry.CornerRadius(rad)))
+        }
+        // the soft shadow: blurred, which Android draws only from 9 on (before, it'd be a hard line, so there's none)
+        val shadowPaint = if (android.os.Build.VERSION.SDK_INT < 28) null else androidx.compose.ui.graphics.Paint().apply {
+            color = shadow
+            asFrameworkPaint().maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        onDrawBehind {
+            // the shadow only outside the card (its fill is see-through), a little below it
+            if (shadowPaint != null) clipRect(-blur * 2, if (first) top - blur * 2 else 0f, size.width + blur * 2, if (last) h + blur * 3 else h) {
+                clipPath(band, androidx.compose.ui.graphics.ClipOp.Difference) {
+                    drawIntoCanvas { c -> c.drawRoundRect(x, top + drop, size.width - x, bottom + drop, rad, rad, shadowPaint) }
+                }
+            }
+            clipRect(-1f, 0f, size.width + 1f, h) { drawPath(band, fill) }
+        }
+    }
 }
 
 /** Searching (the Pill held): teams and players ESPN finds, then the games you follow that match, nearest to now first. */
 @Composable
 private fun SearchList(vm: SportsViewModel, navDp: Float) {
     val follows = vm.follows.all
-    val now = System.currentTimeMillis()
-    val games = vm.timeline().sortedBy { kotlin.math.abs(it.start - now) }
+    // worked out when the search or the scores change, not on every redraw
+    val games by remember { derivedStateOf { val now = System.currentTimeMillis(); vm.timeline().sortedBy { kotlin.math.abs(it.start - now) } } }
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().dismissKeyboardOnTap(),
         contentPadding = PaddingValues(start = listSides(), end = listSides(), top = 8.dp, bottom = (navDp + 120).dp),
         verticalArrangement = Arrangement.spacedBy(listGap().dp),
     ) {
         if (vm.found.isNotEmpty()) item(key = "found-h") { GroupHeader("Teams & Players") }
         items(vm.found, key = { "found:${it.key}" }) { f -> com.jlees.misports.pages.FoundRow(vm, f) }
         if (games.isNotEmpty()) item(key = "games-h") { GroupHeader("Games") }
-        items(games, key = { "g:${it.league}:${it.id}" }) { g -> GameCard(g, vm.settings.showOdds, follows, featured = g.state == GameState.LIVE) { vm.open(Page.GamePage(g.league, g.id, g)) } }
+        items(games, key = { "g:${it.key}" }) { g -> GameCard(g, vm.settings.showOdds, follows, featured = g.state == GameState.LIVE) { vm.open(Page.GamePage(g.league, g.id, g)) } }
         if (games.isEmpty() && vm.found.isEmpty()) item(key = "none") { EmptyState("search", "No Matches") }
     }
 }

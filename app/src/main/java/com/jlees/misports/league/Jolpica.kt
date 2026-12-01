@@ -4,22 +4,21 @@
 package com.jlees.misports.league
 
 import com.jlees.misports.sports.*
-import java.time.Instant
 import java.time.ZoneOffset
 
 object Jolpica {
     private const val BASE = "https://api.jolpi.ca/ergast/f1"
 
-    fun drivers(): StatTable = parseDrivers(Http.get("$BASE/current/driverStandings.json"))
-    fun constructors(): StatTable = parseConstructors(Http.get("$BASE/current/constructorStandings.json"))
-    fun winners(): StatTable = parseWinners(Http.get("$BASE/current/results/1.json"))
+    fun drivers(): StatTable = parseDrivers(Saved.get("$BASE/current/driverStandings.json"))
+    fun constructors(): StatTable = parseConstructors(Saved.get("$BASE/current/constructorStandings.json"))
+    fun winners(): StatTable = parseWinners(Saved.get("$BASE/current/results/1.json"))
 
     /** The full result of the race on [g]'s date (the season's race within a day of it), or null if it isn't one. */
     fun raceResult(g: Game): Extra? {
-        val day = Instant.ofEpochMilli(g.start).atOffset(ZoneOffset.UTC).toLocalDate()
-        val races = parseJson(Http.get("$BASE/${day.year}/races.json?limit=40"))["MRData"]["RaceTable"]["Races"].list
+        val day = g.day(ZoneOffset.UTC)
+        val races = parseJson(Saved.get("$BASE/${day.year}/races.json?limit=40"))["MRData"]["RaceTable"]["Races"].list
         val race = races.firstOrNull { r -> r["date"].str?.let { kotlin.math.abs(java.time.LocalDate.parse(it).toEpochDay() - day.toEpochDay()) <= 1 } == true } ?: return null
-        return parseResult(Http.get("$BASE/${day.year}/${race["round"].str}/results.json"))
+        return parseResult(Saved.get("$BASE/${day.year}/${race["round"].str}/results.json"))
     }
 }
 

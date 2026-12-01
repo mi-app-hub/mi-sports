@@ -5,6 +5,7 @@ package com.jlees.misports.sports
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -16,6 +17,7 @@ import java.util.Locale
  * Everything you follow: teams, players and whole leagues. The scores, the calendar and the widgets show only the games
  * these cover; alerts and the live notification only your teams' and players' (a whole league would be a flood).
  */
+@kotlinx.serialization.Serializable
 data class Follows(val teams: List<Team> = emptyList(), val players: List<Player> = emptyList(), val leagues: List<League> = emptyList()) {
     val isEmpty get() = teams.isEmpty() && players.isEmpty() && leagues.isEmpty()
 
@@ -44,23 +46,137 @@ fun playerIn(p: Player, g: Game): Boolean = g.league == p.league && g.sides.any 
  * College leagues are too big for one month's scoreboard (ESPN stops at 1,000 games, or lists only the top 25), so
  * their month comes from your teams' season schedules instead; other leagues' from the league's month.
  */
-fun monthFromSchedules(l: League) = l == League.CFB || l == League.MCBB || l == League.WCBB
+// college baseball and volleyball too: a busy month of theirs passes ESPN's 1,000-game cap (college hockey and field
+// hockey stay well under it)
+fun monthFromSchedules(l: League) = l in setOf(League.CFB, League.MCBB, League.WCBB, League.CBASE, League.WCVB)
 
 /** Your teams' and players' games first, then what's on now, then what's next (soonest first), then what's over. */
 fun homeOrder(games: List<Game>, follows: Follows): List<Game> = games.sortedWith(
     compareBy<Game>({ g -> if (follows.mine(g)) 0 else 1 }, { stateRank(it.state) }, { it.start }),
 )
 
+/**
+ * Fresh scoreboards' games over a month's copy of the same games: each game once, the fresh copy where there is one
+ * (the month's is up to an hour old, the live days' seconds), oldest first.
+ */
+fun freshest(fresh: List<Game>, months: List<Game>): List<Game> {
+    val have = fresh.map { it.key }.toSet()
+    return (fresh.distinctBy { it.key } + months.filter { it.key !in have }).sortedBy { it.start }
+}
+
+/** The days (in [zone]) with one of [games] on now: the calendar's live dots. Give it fresh scores (freshest), not a month's copy. */
+fun daysOnNow(games: List<Game>, zone: ZoneId): Set<LocalDate> =
+    games.filter { it.state == GameState.LIVE }.map { it.day(zone) }.toSet()
+
+/**
+ * The leagues the background check fetches: your teams' and players' (alerts); with widgets kept up to date, everything
+ * you follow and the leagues League widgets show ([widgetLeagues]), followed there or not; and those holding
+ * anything whose games are pinned ([pins]).
+ */
+fun checkLeagues(follows: Follows, widgets: Boolean, widgetLeagues: List<League>, pins: Follows = Follows()): List<League> =
+    ((if (widgets) follows.leagueSet() + widgetLeagues else follows.alertLeagues()) + pins.leagueSet()).distinct()
+
+/**
+ * Whether the live notification shows [g] by itself (without a pin of its own): it's a game of a team, player or
+ * league whose games are pinned ([pins]), or, with Live Notification on, one of your teams' or players'.
+ */
+fun pinnedByItself(g: Game, follows: Follows, pins: Follows, liveNotification: Boolean) = pins.shows(g) || (liveNotification && follows.mine(g))
+
+/**
+ * The months a refresh fetches again, of those the timeline has loaded ([from]..[to]): this month and those to come,
+ * whose games can still change. Months that are over stay as they are (they refresh once a day by themselves), so
+ * a refresh after scrolling back years doesn't ask for every one of them.
+ */
+fun monthsToRefresh(from: YearMonth, to: YearMonth, today: LocalDate): List<YearMonth> =
+    generateSequence(maxOf(from, YearMonth.from(today))) { it.plusMonths(1) }.takeWhile { it <= to }.toList()
+
+/**
+ * A team stat as a number for its bar: "31:20" (time of possession) in seconds, "45.5%" or "350" as is, "4-12" (made
+ * of tried, or count and yards) by its first number; null when there's none ("--").
+ */
+fun statValue(s: String): Double? {
+    val t = s.trim()
+    Regex("""^(\d+):(\d{2})$""").find(t)?.let { return it.groupValues[1].toDouble() * 60 + it.groupValues[2].toDouble() }
+    return Regex("""^-?\d+(\.\d+)?""").find(t)?.value?.toDoubleOrNull()
+}
+
+/** The away side's share (0..1) of a team stat's bar; half each when both are 0; null when either isn't a number. */
+fun statShare(away: String, home: String): Float? {
+    val a = statValue(away) ?: return null
+    val h = statValue(home) ?: return null
+    if (a < 0 || h < 0) return null
+    return if (a + h == 0.0) 0.5f else (a / (a + h)).toFloat()
+}
+
+/** A colour's brightness (0 black … 1 white), from "rrggbb". */
+internal fun brightness(hex: String): Double? {
+    val v = hex.removePrefix("#").takeIf { it.length == 6 }?.toLongOrNull(16) ?: return null
+    fun ch(shift: Int) = ((v shr shift) and 0xFF) / 255.0
+    return 0.2126 * ch(16) + 0.7152 * ch(8) + 0.0722 * ch(0)
+}
+
+/**
+ * Each side's bar colour ("rrggbb"), from its team's colours: its own colour, unless that wouldn't show on the page
+ * (near-black in dark mode, near-white in light), then its other colour; the home side's other colour when the two are
+ * too alike to tell apart. Null for a side with nothing usable (the bar takes a colour of the theme instead).
+ */
+fun barColors(away: Side?, home: Side?, dark: Boolean): Pair<String?, String?> {
+    fun shows(hex: String?) = hex != null && brightness(hex)?.let { if (dark) it > 0.18 else it < 0.88 } == true
+    fun pick(s: Side?) = listOf(s?.color, s?.altColor).firstOrNull { shows(it) }
+    val a = pick(away)
+    var h = pick(home)
+    fun far(x: String, y: String): Boolean {
+        val p = x.toLong(16); val q = y.toLong(16)
+        val d = (0..2).sumOf { i -> val c = ((p shr (i * 8)) and 0xFF) - ((q shr (i * 8)) and 0xFF); c * c }
+        return d > 90 * 90
+    }
+    if (a != null && h != null && !far(a, h)) h = listOf(home?.altColor, home?.color).firstOrNull { shows(it) && far(a, it!!) }
+    return a to h
+}
+
+/**
+ * Where to draw a football game's ball on a field with the away end zone on the left and the home one on the right
+ * (0 = the left goal line, 100 = the right): the away side goes right, the home side left. [firstDown] is the line to
+ * gain (null on goal to go, or with no distance); null overall when the team with the ball is neither side.
+ */
+data class FieldMarks(val ball: Float, val firstDown: Float?, val towardRight: Boolean)
+
+fun fieldMarks(spot: FieldSpot, awayId: String?, homeId: String?): FieldMarks? {
+    val right = when (spot.teamId) { awayId -> true; homeId -> false; else -> return null }
+    val toGo = spot.yardsToEndzone.coerceIn(0, 100).toFloat()
+    val ball = if (right) 100f - toGo else toGo
+    val line = spot.distance.takeIf { it > 0 && it < spot.yardsToEndzone }?.let { if (right) ball + it else ball - it }
+    return FieldMarks(ball, line, right)
+}
+
+/**
+ * What pins [g] by itself, said as a notice, or null: its pinned team ("Every Bills game is pinned"), player or league,
+ * or, with Live Notification on, its being one of your games.
+ */
+fun pinReason(g: Game, follows: Follows, pins: Follows, liveNotification: Boolean): String? {
+    pins.teams.firstOrNull { g.involves(it) }?.let { return "Every ${it.short.ifEmpty { it.name }} game is pinned" }
+    pins.players.firstOrNull { playerIn(it, g) }?.let { return "Every ${it.name} game is pinned" }
+    if (g.league in pins.leagues) return "Every ${g.league.title} game is pinned"
+    if (liveNotification && follows.mine(g)) return "Live Notification pins your games"
+    return null
+}
+
+/**
+ * Of the games unpinned from the live notification, those to keep honouring: the last day's (a game is over within
+ * that; anything older is let go so the list never grows).
+ */
+fun <T> keptUnpinned(unpinned: List<T>, now: Long, at: (T) -> Long): List<T> = unpinned.filter { now - at(it) < 24 * 3_600_000L }
+
 /** How many of [games] start on each day (in [zone]): the calendar's marks. */
 fun countByDay(games: List<Game>, zone: ZoneId): Map<LocalDate, Int> =
-    games.groupingBy { Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() }.eachCount()
+    games.groupingBy { it.day(zone) }.eachCount()
 
 /**
  * The home timeline: [games] (oldest first) grouped by day in [zone], with [today] always there (empty if nothing's on),
  * so the list has a place to open at.
  */
 fun byDay(games: List<Game>, zone: ZoneId, today: LocalDate): List<Pair<LocalDate, List<Game>>> {
-    val days = games.groupBy { Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() }.toMutableMap()
+    val days = games.groupBy { it.day(zone) }.toMutableMap()
     days.putIfAbsent(today, emptyList())
     return days.toSortedMap().map { it.key to it.value }
 }
@@ -80,11 +196,13 @@ enum class Watch {
 fun watch(g: Game, now: Long): Watch {
     if (g.state == GameState.FINAL) return Watch.DONE
     if (g.state == GameState.LIVE) return Watch.NOW
-    val d = g.detail.lowercase()
-    if ("postponed" in d || "canceled" in d || "cancelled" in d || "suspended" in d) return Watch.DONE
+    if (calledOff(g.detail)) return Watch.DONE
     if (g.start > 0 && now - g.start > 60 * 60_000) return Watch.DONE // an hour past its start and still not under way
     return if (g.start - now <= 15 * 60_000) Watch.NOW else Watch.LATER
 }
+
+/** Postponed, canceled or suspended, as ESPN's detail says. */
+private fun calledOff(detail: String) = detail.lowercase().let { d -> listOf("postponed", "canceled", "cancelled", "suspended").any { it in d } }
 
 private fun stateRank(s: GameState) = when (s) { GameState.LIVE -> 0; GameState.PRE -> 1; GameState.FINAL -> 2 }
 
@@ -92,46 +210,51 @@ private fun stateRank(s: GameState) = when (s) { GameState.LIVE -> 0; GameState.
 fun statusLine(g: Game, zone: ZoneId, h24: Boolean, locale: Locale = Locale.getDefault()): String {
     if (g.state != GameState.PRE) return g.status
     val d = g.detail.lowercase()
-    if ("postponed" in d || "canceled" in d || "cancelled" in d || "delayed" in d || "suspended" in d) return g.detail
+    if (calledOff(d) || "delayed" in d) return g.detail
     if (g.start == 0L || d == "tbd" || "tbd" in g.status.lowercase()) return "TBD"
     return clock(g.start, zone, h24, locale)
+}
+
+/**
+ * A game's status with its day when that isn't [today] (the game page, the live notification): "Tomorrow · 7:30 PM",
+ * "Saturday · 7:30 PM", "Dec 12 · 7:30 PM", "Final · Yesterday"; a game on now, or today's, as [statusLine] has it.
+ */
+fun statusWithDay(g: Game, zone: ZoneId, h24: Boolean, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+    val s = statusLine(g, zone, h24, locale)
+    if (g.state == GameState.LIVE || g.start == 0L) return s
+    val day = g.day(zone)
+    if (day == today) return s
+    val d = shortDay(day, today, locale)
+    return if (g.state == GameState.PRE) "$d · $s" else "$s · $d"
 }
 
 /** A time of day in the phone's 12- or 24-hour style. */
 fun clock(ms: Long, zone: ZoneId, h24: Boolean, locale: Locale = Locale.getDefault()): String =
     Instant.ofEpochMilli(ms).atZone(zone).format(DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", locale))
 
-/** A day's title: "Today", "Yesterday", "Tomorrow", the weekday within a week, else "Oct 3" ("Oct 3, 2025" another year). */
-fun dayTitle(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String {
-    val diff = ChronoUnit.DAYS.between(today, day)
-    return when {
-        diff == 0L -> "Today"
-        diff == -1L -> "Yesterday"
-        diff == 1L -> "Tomorrow"
-        diff in -6..6 -> day.format(DateTimeFormatter.ofPattern("EEEE", locale))
-        day.year == today.year -> day.format(DateTimeFormatter.ofPattern("MMM d", locale))
-        else -> day.format(DateTimeFormatter.ofPattern("MMM d, yyyy", locale))
-    }
-}
-
 /**
- * A day in the home timeline: "Today", "Yesterday", "Tomorrow", else "Sat, Nov 28" ("Sat, Nov 28, 2025" another year):
- * a weekday alone would leave it unclear whether it's the one before or after.
+ * A day as a heading (mi-brand §6, as mi. Budget's): "Today", "Yesterday", "Tomorrow", else "Friday, October 3"
+ * ("Friday, October 3, 2025" another year). The home timeline's days and the calendar's chosen day.
  */
-fun timelineDay(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String = when (ChronoUnit.DAYS.between(today, day)) {
+fun dayHeading(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String = when (ChronoUnit.DAYS.between(today, day)) {
     0L -> "Today"
     -1L -> "Yesterday"
     1L -> "Tomorrow"
-    else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEE, MMM d" else "EEE, MMM d, yyyy", locale))
+    else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEEE, MMMM d" else "EEEE, MMMM d, yyyy", locale))
 }
 
-/** A date in a list ("Today", "Sat, Nov 28", "Nov 28, 2025"): a team's schedule, a player's games. */
-fun shortDate(ms: Long, zone: ZoneId, today: LocalDate, locale: Locale = Locale.getDefault()): String {
-    val day = Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+/**
+ * A day in a line (mi-brand §6, as mi. Notes'): "Today", "Yesterday", "Tomorrow", the weekday within a week ("Friday"),
+ * else "Oct 3" ("Oct 3, 2025" another year). A game row's date, the game page's clock line, a headline's date.
+ */
+fun shortDay(day: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+    val apart = ChronoUnit.DAYS.between(today, day)
     return when {
-        day == today -> "Today"
-        day.year == today.year -> day.format(DateTimeFormatter.ofPattern("EEE, MMM d", locale))
-        else -> day.format(DateTimeFormatter.ofPattern("MMM d, yyyy", locale))
+        apart == 0L -> "Today"
+        apart == -1L -> "Yesterday"
+        apart == 1L -> "Tomorrow"
+        apart in -6L..6L -> day.format(DateTimeFormatter.ofPattern("EEEE", locale))
+        else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "MMM d" else "MMM d, yyyy", locale))
     }
 }
 
@@ -164,9 +287,33 @@ fun refreshSeconds(games: List<Game>, now: Long, every: Int): Int? = when {
     else -> null
 }
 
+/**
+ * When the scores on show were fetched, for "Updated 5 min ago": the oldest of the boards that can still change (a game
+ * live or to come), since a day that's all over is as fresh as it gets, however long ago it was fetched; all over, the
+ * oldest of them all. Null with none yet.
+ */
+fun shownFetchedAt(boards: List<Scoreboard>, now: Long): Long? =
+    (boards.filter { refreshSeconds(it.games, now, 1) != null }.ifEmpty { boards }).minOfOrNull { it.fetchedAt }
+
+/**
+ * A month's fetch, league by league ([byLeague]: null where that league's failed): the games that came back, or null
+ * when none did (offline), so what's held stays rather than a month of nothing counted as fresh.
+ */
+fun monthResult(byLeague: List<List<Game>?>): List<Game>? =
+    if (byLeague.isNotEmpty() && byLeague.all { it == null }) null else byLeague.filterNotNull().flatten()
+
+/** [teamId]'s games among [games] (a league's scoreboards standing in for the team's schedule), each once, oldest first. */
+fun teamSeason(games: List<Game>, teamId: String): List<Game> = games.filter { g -> g.sides.any { it.id == teamId } }.distinctBy { it.id }.sortedBy { it.start }
+
+/** Whether a side of [g] has a page to open: a team, or a player (tennis, golf, racing, MMA); a doubles pair ("A / B") has none. */
+fun canOpen(g: Game, s: Side) = g.league.hasTeams || !s.name.contains(" / ")
+
+/** A game key's league ("NFL:401…" → NFL), or null for one this version doesn't know (a saved pin, an intent). */
+fun leagueOfKey(key: String): League? = League.entries.firstOrNull { it.name == key.substringBefore(':') }
+
 /** The games on [day] (in [zone]): a scoreboard asked for one day can hold games that start after midnight there. */
 fun onDay(games: List<Game>, day: LocalDate, zone: ZoneId): List<Game> =
-    games.filter { it.start == 0L || it.league.kind != Kind.TEAMS || Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() == day }
+    games.filter { it.start == 0L || it.league.kind != Kind.TEAMS || it.day(zone) == day }
 
 // ---- what changed (the alerts)
 

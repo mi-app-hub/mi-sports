@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A scrolling widget's day heading ("Today", "Tomorrow", "Saturday, November 28"), as the home timeline heads its days;
+     behind it, today's tint (WidgetTheme), shown on today's. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content">
+    <ImageView android:id="@+id/today_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:visibility="gone" android:importantForAccessibility="no" />
+    <TextView android:id="@+id/day" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="10dp" android:paddingBottom="2dp"
+        android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end"
+        android:textColor="@color/widget_accent" android:textSize="13sp" />
+</FrameLayout>

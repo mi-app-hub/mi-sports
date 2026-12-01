@@ -1,24 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- My Teams, League Scoreboard and Standings: a heading row, then rows (added in code), or the empty state. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_bg" android:orientation="vertical" android:padding="10dp">
-    <LinearLayout android:id="@+id/header" android:layout_width="match_parent" android:layout_height="40dp"
-        android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="8dp" android:background="@drawable/widget_row_ripple">
-        <ImageView android:id="@+id/icon" android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/sym_scoreboard" android:tint="@color/widget_accent" />
-        <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:layout_marginStart="10dp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end"
-            android:textColor="@color/widget_text" android:textSize="15sp" />
-        <TextView android:id="@+id/updated" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textColor="@color/widget_subtext" android:textSize="12sp" android:maxLines="1" />
-        <ImageView android:id="@+id/refresh" android:layout_width="40dp" android:layout_height="40dp" android:padding="10dp"
-            android:src="@drawable/sym_refresh" android:tint="@color/widget_subtext" android:contentDescription="Refresh" android:background="@drawable/widget_row_ripple" />
+<!-- Every widget's frame: a heading row, then a list that scrolls (Following, Team, Player and League: its rows from
+     WidgetListService, days under their headings, past and future), or rows added in code (Standings, which hides the
+     list), or the empty state. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent">
+    <!-- the background: a shape tinted in code to the app's theme (WidgetTheme), keeping its rounded corners -->
+    <ImageView android:id="@+id/bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:src="@drawable/widget_bg" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="10dp">
+        <LinearLayout android:id="@+id/header" android:layout_width="match_parent" android:layout_height="48dp"
+            android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="8dp" android:background="@drawable/widget_row_ripple">
+            <ImageView android:id="@+id/icon" android:layout_width="20dp" android:layout_height="20dp" android:src="@drawable/sym_scoreboard" android:tint="@color/widget_accent" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="10dp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end"
+                android:textColor="@color/widget_text" android:textSize="15sp" />
+            <TextView android:id="@+id/updated" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:textColor="@color/widget_subtext" android:textSize="12sp" android:maxLines="1" />
+            <!-- the scrolling widgets' Today: back to today's heading at the top (a tinted pill, as the home header's; the
+                 heading's full height takes the tap) -->
+            <FrameLayout android:id="@+id/today" android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_marginStart="4dp"
+                android:paddingStart="4dp" android:paddingEnd="4dp" android:visibility="gone" android:background="@drawable/widget_row_ripple" android:contentDescription="Go to today">
+                <ImageView android:id="@+id/today_chip" android:layout_width="match_parent" android:layout_height="28dp" android:layout_gravity="center_vertical"
+                    android:src="@drawable/widget_today_alone" android:scaleType="fitXY" android:importantForAccessibility="no" />
+                <TextView android:id="@+id/today_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="center"
+                    android:paddingStart="12dp" android:paddingEnd="12dp" android:text="Today" android:fontFamily="sans-serif-medium"
+                    android:textColor="@color/widget_accent" android:textSize="12sp" android:importantForAccessibility="no" />
+            </FrameLayout>
+            <ImageView android:id="@+id/refresh" android:layout_width="48dp" android:layout_height="48dp" android:padding="14dp"
+                android:src="@drawable/sym_refresh" android:tint="@color/widget_subtext" android:contentDescription="Refresh" android:background="@drawable/widget_row_ripple" />
+        </LinearLayout>
+        <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:divider="@null" android:dividerHeight="0dp" android:scrollbars="none" android:listSelector="@android:color/transparent" />
+        <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:orientation="vertical" android:visibility="gone" />
+        <LinearLayout android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+            android:gravity="center" android:orientation="vertical" android:visibility="gone">
+            <ImageView android:id="@+id/empty_icon" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/sym_scoreboard" android:tint="@color/widget_subtext" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/empty_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                android:fontFamily="sans-serif-medium" android:textColor="@color/widget_subtext" android:textSize="14sp" />
+        </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:id="@+id/rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
-    <LinearLayout android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-        android:gravity="center" android:orientation="vertical" android:visibility="gone">
-        <ImageView android:id="@+id/empty_icon" android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/sym_scoreboard" android:tint="@color/widget_subtext" />
-        <TextView android:id="@+id/empty_text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp"
-            android:fontFamily="sans-serif-medium" android:textColor="@color/widget_subtext" android:textSize="14sp" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

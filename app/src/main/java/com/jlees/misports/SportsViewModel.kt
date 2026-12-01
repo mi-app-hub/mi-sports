@@ -1,6 +1,7 @@
-// Holds the stores and the app-wide UI state (the day and league showing, which sheet and page is open, which dialog),
-// and coordinates between them: keeping the followed games on screen fresh while they're shown, the calendar's months,
-// following teams, players and leagues (with Undo), search, and pinning a game to the notifications.
+// Holds the stores and the app-wide UI state (the league showing, the timeline's months, which sheet and page is open,
+// which dialog), and coordinates between them: keeping the followed games on screen fresh while they're shown,
+// following teams, players and leagues (with Undo), search, and pinning a game to the notifications. The timeline's and
+// calendar's months are in home/Months.kt.
 package com.jlees.misports
 
 import android.app.Application
@@ -15,15 +16,17 @@ import com.jlees.misports.data.Saver
 import com.jlees.misports.data.Settings
 import com.jlees.misports.data.importedOver
 import com.jlees.misports.data.migrated
+import com.jlees.misports.home.loadHome
+import com.jlees.misports.home.loadMonth
 import com.jlees.misports.live.Alerts
 import com.jlees.misports.live.LiveService
+import com.jlees.misports.live.PinnedGames
 import com.jlees.misports.sports.*
 import com.jlees.misports.ui.common.Notices
 import com.jlees.misports.ui.common.Undo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -31,7 +34,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
 
 /**
  * The full-screen sheets over the scores: Settings (from the right), the calendar (up from the bottom), and pages about
@@ -40,17 +42,6 @@ import java.time.ZoneId
 enum class Sheet { NONE, SETTINGS, PAGES, CALENDAR }
 
 /** A page in the pages sheet; they stack, and Back (or the back arrow) goes down a level. */
-sealed interface Page {
-    /** Everything you follow (the left edge button). */
-    data object Following : Page
-    /** Every league, to follow it or its teams (the + opens this). */
-    data object Leagues : Page
-    data class LeaguePage(val league: League) : Page
-    data class TeamPage(val team: Team) : Page
-    data class PlayerPage(val league: League, val id: String, val name: String) : Page
-    /** [seed]: the game as the list that opened it had it (shown at once, and all there is for some events). */
-    data class GamePage(val league: League, val id: String, val seed: Game? = null) : Page
-}
 
 /** The chip showing on the scores: everything you follow, or what you follow in one league. */
 sealed interface Chip {
@@ -78,20 +69,17 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     // ---- what the scores show
     /** Today, moved on when the app comes back after midnight. */
     var today by mutableStateOf(LocalDate.now()); private set
-    /** The day the scores refresh live (today; yesterday too in the small hours, see [liveDays]). */
-    val day get() = today
     /** The first and last months the home timeline has loaded; scrolling past either end adds a month. */
-    var homeFrom by mutableStateOf(YearMonth.now().minusMonths(1)); private set
-    var homeTo by mutableStateOf(YearMonth.now().plusMonths(1)); private set
+    var homeFrom by mutableStateOf(YearMonth.now().minusMonths(1)); internal set
+    var homeTo by mutableStateOf(YearMonth.now().plusMonths(1)); internal set
     /** Months being fetched (the timeline shows a placeholder at that end meanwhile). */
     val loadingMonths = androidx.compose.runtime.mutableStateListOf<YearMonth>()
     /** Bumped to send the home timeline back to today (Today, Go to Today). */
-    var todayJumps by mutableStateOf(0); private set
+    var todayJumps by androidx.compose.runtime.mutableIntStateOf(0); private set
     var chip by mutableStateOf<Chip>(Chip.All); private set
     /** The home Pill's search, and what ESPN found for it (teams and players). */
     var query by mutableStateOf("")
     var found by mutableStateOf<List<Found>>(emptyList()); private set
-    var refreshing by mutableStateOf(false); private set
     /** Nothing could be fetched and nothing's saved: the scores say so, with Try Again. */
     var offline by mutableStateOf(false); private set
     /** The Pill has been held to search (the walkthrough's last step). */
@@ -99,12 +87,20 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- sheets, pages, dialogs
     var sheet by mutableStateOf(Sheet.NONE)
-    var pages by mutableStateOf<List<Page>>(emptyList()); private set
+    /** The pages sheet's stack (PageStack: each page, and the search text left on those under the top one). */
+    var stack by mutableStateOf(PageStack()); private set
+    val pages: List<Page> get() = stack.pages
     /** The pages were opened from the + (they come up from the bottom, as the + sits there). */
     var pagesFromPlus by mutableStateOf(false); private set
     var settingsSearch by mutableStateOf("")
-    /** The pages sheet's search Pill (teams and players). */
+    /** The pages sheet's search Pill (each page searches itself; Leagues, everything). */
     var pageSearch by mutableStateOf("")
+    /** Game pages' titles as they loaded them ("LEAGUE:id" → "CAR at NYR"), for a game no list has (opened from a game log). */
+    val gameTitles = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** The search Pill's text on each page under the top one (the top one's is [pageSearch]): back on a page, its search is back too. */
+    val belowQueries: List<String> get() = stack.below
+    /** The page on top was opened to search from (the +, Following's Search All): its Pill takes the keyboard at once. */
+    var pageTyping by mutableStateOf(false); private set
     /** The calendar's chosen day. */
     var calendarDay by mutableStateOf(LocalDate.now())
     var ask by mutableStateOf<Ask?>(null)
@@ -119,6 +115,9 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             field = v
             if (v) rollToday()
             if (v && ready) startRefreshing() else refreshJob?.cancel()
+            // the widgets drawn once on leaving, with everything fetched or followed meanwhile: while the app is on
+            // screen they can't be seen, so it doesn't redraw them on each refresh
+            if (!v && ready) com.jlees.misports.widgets.Widgets.updateAll(getApplication())
         }
 
     private var started = false
@@ -132,7 +131,13 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                 settings = data.settings.migrated()
             }
             chip = Chip.of(settings.lastChip).let { if (it is Chip.One && it.league !in follows.all.leagueSet()) Chip.All else it }
-            settingsSaver = Saver(300, { settings }) { data.store.write("settings", Settings.serializer(), it) }
+            var look = Triple(settings.themeMode, settings.accentColor, settings.pureBlack)
+            settingsSaver = Saver(300, { settings }) {
+                data.store.write("settings", Settings.serializer(), it)
+                // widgets wear the app's colours: redrawn once a new Theme, accent or Pure Black is saved (they read the file)
+                val now = Triple(it.themeMode, it.accentColor, it.pureBlack)
+                if (now != look) { look = now; com.jlees.misports.widgets.Widgets.updateAll(getApplication()) }
+            }
             (listOf(settingsSaver!!, scores.saver) + follows.savers).forEach { it.launchIn(viewModelScope) }
             ready = true
             if (data.store.keptAside) Notices.show("Couldn't read some saved data. It was kept aside", long = true)
@@ -141,7 +146,8 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             updater.checkQuietly()
             Alerts.schedule(getApplication(), settings)
             withContext(Dispatchers.IO) {
-                Logos.trim(getApplication())
+                PinnedGames.post(later = Alerts.laterPins(getApplication()), dismissed = Alerts.unpinned(getApplication()))
+                SportsData.trimCaches(getApplication())
                 File(getApplication<Application>().cacheDir, "updates").deleteRecursively() // an update downloaded last time is installed by now
             }
         }
@@ -174,39 +180,15 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The days refreshed live: today, and yesterday too before 6am (a late game may still be on). */
-    private fun liveDays(): List<LocalDate> = if (java.time.LocalTime.now().hour < 6) listOf(today, today.minusDays(1)) else listOf(today)
+    internal fun liveDays(): List<LocalDate> = if (java.time.LocalTime.now().hour < 6) listOf(today, today.minusDays(1)) else listOf(today)
 
-    /**
-     * Every game you follow in the months the timeline has loaded, for the chip and the search, oldest first: the
-     * live days' scoreboards where they have the game (fresher), the months' otherwise.
-     */
-    fun timeline(): List<Game> {
-        val f = follows.all
-        val leagues = shownLeagues().toSet()
-        val q = query.trim()
-        val zone = ZoneId.systemDefault()
-        val live = liveDays().flatMap { d -> leagues.flatMap { l -> onDay(scores[l, d]?.games.orEmpty(), d, zone) } }
-        val months = generateSequence(homeFrom) { it.plusMonths(1) }.takeWhile { it <= homeTo }.flatMap { scores.months[it]?.games.orEmpty() }.filter { it.league in leagues }
-        return (live + months).distinctBy { "${it.league}:${it.id}" }
-            .filter { f.shows(it) }
-            .let { g -> if (q.isEmpty()) g else g.filter { game -> game.sides.any { it.name.contains(q, true) } || game.title?.contains(q, true) == true } }
-            .sortedBy { it.start }
-    }
-
-    /** When the oldest of today's showing scoreboards was fetched (for "Updated 5 min ago"), or null if none yet. */
-    fun fetchedAt(): Long? = shownLeagues().mapNotNull { scores[it, today]?.fetchedAt }.minOrNull()
+    /** When today's showing scores were fetched (for "Updated 5 min ago": [shownFetchedAt]), or null if none yet. */
+    fun fetchedAt(): Long? = shownFetchedAt(shownLeagues().mapNotNull { scores[it, today] }, System.currentTimeMillis())
 
     fun showChip(c: Chip) { chip = c; if (settings.lastChip != c.saved) updateSettings { copy(lastChip = c.saved) }; refreshSoon() }
 
     /** Back to today on the timeline. */
     fun goToday() { todayJumps++ }
-
-    /** The months the timeline shows, fetched where they aren't (or are stale). */
-    fun loadHome() { generateSequence(homeFrom) { it.plusMonths(1) }.takeWhile { it <= homeTo }.forEach { loadMonth(it) } }
-    /** Scrolled up to the oldest month: the one before it too. */
-    fun extendPast() { if (homeFrom.minusMonths(1) !in loadingMonths) { homeFrom = homeFrom.minusMonths(1); loadMonth(homeFrom) } }
-    /** Scrolled down to the newest month: the one after it too. */
-    fun extendFuture() { if (homeTo.plusMonths(1) !in loadingMonths) { homeTo = homeTo.plusMonths(1); loadMonth(homeTo) } }
 
     private var refreshJob: Job? = null
     /** Per league: how many fetches in a row failed, and not to try again before when (ms). */
@@ -241,6 +223,8 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshSoon() { if (visible && ready) startRefreshing() }
 
     private suspend fun fetch(leagues: List<League>, d: LocalDate): Boolean {
+        // after a run of failures (offline), the first answer means the connection's back
+        val wasFailing = leagues.any { it in failed }
         val results = withContext(Dispatchers.IO) {
             leagues.map { l -> l to async { runCatching { ScoresStore.fetch(l, d) } } }.map { (l, r) -> l to r.await() }
         }
@@ -254,75 +238,19 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         offline = !ok && nothingShown
         // said once per run of failures (when there's something on screen; with nothing, the page itself says it)
         if (!ok && !nothingShown && results.all { (l, _) -> failed[l]?.first == 1 })
-            Notices.current = Undo("Couldn't reach ESPN", action = "Try Again", ok = false, ms = 6000) { pullRefresh() }
-        if (results.any { it.second.isSuccess }) com.jlees.misports.widgets.Widgets.updateAll(getApplication())
+            Notices.current = Undo("Couldn't reach ESPN", action = "Try Again", ok = false, ms = 6000) { refreshNow() }
+        // back online: the timeline's months that never came (an offline start) are fetched now
+        if (wasFailing && results.any { it.second.isSuccess }) loadHome()
         return ok
     }
 
-    /** Pull to refresh (and Try Again): everything showing, now. */
-    fun pullRefresh() = viewModelScope.launch {
-        refreshing = true
+    /** The home header's refresh (and Try Again): everything showing, now. */
+    fun refreshNow() = viewModelScope.launch {
         failed.clear()
         liveDays().forEach { fetch(shownLeagues(), it) }
-        generateSequence(homeFrom) { it.plusMonths(1) }.takeWhile { it <= homeTo }.forEach { loadMonth(it, force = true) }
-        refreshing = false
-    }
-
-    // ---- the calendar: a month of what you follow
-
-    /**
-     * Fetches [m]'s games you follow, unless fetched in the last hour: each pro league's month in one ask, college teams
-     * from their season schedules (fetched once and shared across months).
-     */
-    fun loadMonth(m: YearMonth, force: Boolean = false) {
-        val held = scores.months[m]
-        // a month that's over changes little (a day); this month and those to come, hourly
-        val fresh = if (m < YearMonth.from(today)) 24 * 3_600_000L else 3_600_000L
-        if (!force && held != null && System.currentTimeMillis() - held.fetchedAt < fresh) return
-        if (m in loadingMonths) return
-        val f = follows.all
-        if (f.isEmpty) { scores.months[m] = ScoresStore.Month(emptyList(), System.currentTimeMillis()); return }
-        loadingMonths += m
-        viewModelScope.launch {
-            val games = withContext(Dispatchers.IO) {
-                f.leagueSet().map { l ->
-                    async {
-                        runCatching {
-                            if (monthFromSchedules(l) && l !in f.leagues) f.scheduleTeams(l).flatMap { schedule(l, it) }
-                            else Espn.scoreboardMonth(l, m)
-                        }.getOrDefault(emptyList())
-                    }
-                }.awaitAll().flatten()
-            }
-            val zone = ZoneId.systemDefault()
-            val inMonth = games.filter { f.shows(it) && YearMonth.from(java.time.Instant.ofEpochMilli(it.start).atZone(zone)) == m }
-                .distinctBy { "${it.league}:${it.id}" }
-            // nothing came back at all (offline): keep what was there rather than a month with no marks
-            if (inMonth.isNotEmpty() || held == null) scores.months[m] = ScoresStore.Month(inMonth, System.currentTimeMillis())
-            loadingMonths -= m
-        }
-    }
-
-    /** A team's season, fetched at most every 6 hours (off the main thread). */
-    private fun schedule(l: League, teamId: String): List<Game> {
-        val key = "${l.name}:$teamId"
-        synchronized(scores.schedules) { scores.schedules[key]?.let { (at, g) -> if (System.currentTimeMillis() - at < 6 * 3_600_000) return g } }
-        val g = Espn.schedule(l, teamId)
-        synchronized(scores.schedules) { scores.schedules[key] = System.currentTimeMillis() to g }
-        return g
-    }
-
-    /**
-     * The games you follow on [d], for the calendar's list: the day's scoreboards when they're loaded (they're the
-     * freshest), else the month's.
-     */
-    fun calendarGames(d: LocalDate): List<Game> {
-        val f = follows.all
-        val zone = ZoneId.systemDefault()
-        val fromDay = f.leagueSet().flatMap { l -> scores[l, d]?.games.orEmpty() }.filter { f.shows(it) }
-        val fromMonth = scores.months[YearMonth.from(d)]?.games.orEmpty().filter { java.time.Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() == d }
-        val have = fromDay.map { "${it.league}:${it.id}" }.toSet()
-        return homeOrder(onDay(fromDay, d, zone) + fromMonth.filter { "${it.league}:${it.id}" !in have }, f)
+        monthsToRefresh(homeFrom, homeTo, today).forEach { loadMonth(it, force = true) }
+        // and any earlier month the timeline has never had (an offline start): fresh ones are left alone
+        loadHome()
     }
 
     // ---- search (the home Pill, and the pages sheet's)
@@ -341,15 +269,24 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     // ---- pages
 
     /** Opens [p] on top of the pages showing (or opens the sheet with it; [fromPlus]: it comes up from the bottom). */
-    fun open(p: Page, fromPlus: Boolean = false) {
-        if (sheet == Sheet.PAGES) pages = pages + p
-        else { pages = listOf(p); pagesFromPlus = fromPlus }
+    /** Opens [p] (onto the pages sheet if it's up); [typing]: to search from, the keyboard up at once. */
+    fun open(p: Page, fromPlus: Boolean = false, typing: Boolean = false) {
+        if (sheet == Sheet.PAGES) stack = stack.push(p, pageSearch)
+        else { stack = PageStack().push(p, ""); pagesFromPlus = fromPlus }
         sheet = Sheet.PAGES
         pageSearch = ""
+        pageTyping = typing
     }
 
+    /** Search everything (teams, players, leagues): the +, Following's Search All, the Follow a Team shortcut. */
+    fun searchAll(fromPlus: Boolean = true) = open(Page.Search, fromPlus = fromPlus, typing = true)
+
     /** Down a level; from the first page, the sheet closes (App slides it away). */
-    fun back() { if (pages.size > 1) pages = pages.dropLast(1) else sheet = Sheet.NONE }
+    fun back() {
+        pageTyping = false
+        if (pages.size > 1) { val (under, query) = stack.pop(); stack = under; pageSearch = query }
+        else sheet = Sheet.NONE
+    }
 
     fun open(f: Found) = when (f) {
         is Found.TeamHit -> open(Page.TeamPage(f.team))
@@ -357,12 +294,32 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The sheet has slid away: its pages go. */
-    fun sheetClosed() { pages = emptyList(); pageSearch = "" }
+    fun sheetClosed() { stack = PageStack(); pageSearch = ""; gameTitles.clear() } // the titles were for pages now gone
 
     // ---- following
 
     fun toggleFollow(t: Team) = toggle(follows.isFollowed(t), t.short.ifEmpty { t.name }, { follows.follow(t) }, { follows.unfollow(t) }) { follows.put(t, it) }
     fun toggleFollow(p: Player) = toggle(follows.isFollowed(p), p.name, { follows.follow(p) }, { follows.unfollow(p) }) { follows.put(p, it) }
+    /**
+     * A search result's star. A player found by search comes without their team, which their games come from: followed
+     * at once, their team is filled in from their profile (as opening their page would).
+     */
+    fun toggleFollow(f: Found) {
+        if (f is Found.TeamHit) { toggleFollow(f.team); return }
+        val hit = f as Found.PlayerHit
+        val p = Player(hit.league, hit.id, hit.name, hit.image)
+        val following = !follows.isFollowed(p)
+        toggleFollow(p)
+        if (following) viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { Espn.athlete(hit.league, hit.id) }.getOrNull() }?.let { follows.refreshDetails(it.asPlayer()) }
+        }
+    }
+
+    fun isFollowed(f: Found) = when (f) {
+        is Found.TeamHit -> follows.isFollowed(f.team)
+        is Found.PlayerHit -> follows.isFollowed(Player(f.league, f.id, f.name))
+    }
+
     fun toggleFollow(l: League) = toggle(follows.isFollowed(l), l.title, { follows.follow(l) }, { follows.unfollow(l) }) { follows.put(l, it) }
 
     /** Follows (with a ✓) or unfollows (with Undo); either way the month's marks and the background check catch up. */
@@ -386,20 +343,57 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- the live notification
 
+    fun togglePin(t: Team) = pinAll(follows.isPinned(t), t.short.ifEmpty { t.name }) { follows.togglePin(t) }
+    fun togglePin(p: Player) = pinAll(follows.isPinned(p), p.name) { follows.togglePin(p) }
+    fun togglePin(l: League) = pinAll(follows.isPinned(l), l.title) { follows.togglePin(l) }
+
+    /**
+     * Pins every game of something to the notifications (or stops): its games then come up in the live notification
+     * by themselves as they start. One on now shows at once (the live notification stops itself if none is).
+     */
+    private fun pinAll(on: Boolean, name: String, flip: () -> Unit) {
+        flip()
+        Notices.show(if (on) "Unpinned $name games" else "Pinned every $name game", done = !on)
+        Alerts.schedule(getApplication(), settings)
+        if (!on) LiveService.startAuto(getApplication())
+    }
+
     /** Pins [g] to the notifications: its live score now, or from shortly before it starts if that's later on. */
     fun pin(g: Game) {
         val later = LiveService.pin(getApplication(), g)
+        if (later) PinnedGames.later = PinnedGames.later + g.key // shown at once (it's saved on a thread)
         Notices.show(if (later) "Pinned for the start" else "Pinned to notifications", done = true)
+    }
+
+    /** Whether [g] is pinned by hand: up in the live notification, or waiting for its start. */
+    fun pinnedByHand(g: Game) = g.key in PinnedGames.now || g.key in PinnedGames.later
+
+    /**
+     * What pins [g] by itself, said as a notice, if anything does (and it wasn't unpinned from the notification): a
+     * pinned team, player or league ("Every Bills game is pinned"), or Live Notification.
+     */
+    fun pinnedBy(g: Game): String? = if (g.key in PinnedGames.dismissed) null else pinReason(g, follows.all, follows.pins, settings.liveNotification)
+
+    /** Takes [g] off the notifications: off the live notification, or off the waiting list. */
+    fun unpin(g: Game) {
+        val app = getApplication<Application>()
+        if (g.key in PinnedGames.later) {
+            PinnedGames.later = PinnedGames.later - g.key
+            Thread { Alerts.unpinLater(app, g.key) }.start()
+        }
+        LiveService.unpin(app, g.key)
+        Notices.show("Unpinned from notifications")
     }
 
     // ---- backup
 
-    fun backup() = Backup(settings, follows.teams, follows.players, follows.leagues)
+    fun backup() = Backup(settings, follows.teams, follows.players, follows.leagues, follows.pins)
 
     /** A backup read back: what it follows joins yours; its settings replace yours. */
     fun restore(b: Backup) {
         val before = follows.teams.size + follows.players.size + follows.leagues.size
         follows.addAll(Follows(b.follows, b.players, b.leagues))
+        follows.addPins(b.pins)
         settings = b.settings.importedOver(settings)
         val added = follows.teams.size + follows.players.size + follows.leagues.size - before
         Notices.show(if (added == 1) "Restored 1 follow" else "Restored $added follows", done = true)
@@ -415,13 +409,14 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Wipe All Data: everything followed, saved scores and settings are deleted, and the app starts again fresh. */
-    fun wipeAll(activity: android.app.Activity) {
+    fun wipeAll() {
         val app = getApplication<Application>()
         Alerts.cancelAll(app)
         app.filesDir.listFiles()?.forEach { it.deleteRecursively() }
         app.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
         app.packageManager.getLaunchIntentForPackage(app.packageName)?.let {
-            activity.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            // from the app itself (a new task needs no Activity), so nothing here assumes what the screen's context is
+            app.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         Runtime.getRuntime().exit(0)
     }

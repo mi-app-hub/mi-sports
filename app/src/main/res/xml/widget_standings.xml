@@ -3,4 +3,4 @@
     android:minWidth="250dp" android:minHeight="180dp" android:minResizeWidth="110dp" android:minResizeHeight="110dp"
     android:targetCellWidth="4" android:targetCellHeight="2"
     android:resizeMode="horizontal|vertical" android:updatePeriodMillis="0" android:initialLayout="@layout/widget_list"
-    android:widgetCategory="home_screen" android:description="@string/widget_standings_desc" android:previewLayout="@layout/widget_list" android:configure="com.jlees.misports.widgets.WidgetSetup" android:widgetFeatures="reconfigurable" />
+    android:widgetCategory="home_screen" android:description="@string/widget_standings_desc" android:previewLayout="@layout/widget_preview_standings" android:configure="com.jlees.misports.widgets.WidgetSetup" android:widgetFeatures="reconfigurable" />

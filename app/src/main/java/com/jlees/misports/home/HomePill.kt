@@ -29,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
@@ -41,7 +40,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.jlees.misports.Ask
 import com.jlees.misports.Page
 import com.jlees.misports.SportsViewModel
 import com.jlees.misports.Sheet
@@ -70,6 +68,7 @@ fun BoxScope.HomePill(vm: SportsViewModel, navDp: Float, imeDp: () -> Float, dra
     var swipeOpen by remember { mutableFloatStateOf(0f) }    // and how far (0..1)
     var dotsX by remember { mutableFloatStateOf(0f) }
     val screenW = LocalConfiguration.current.screenWidthDp.toFloat()
+    val screenH = LocalConfiguration.current.screenHeightDp.toFloat()
     @OptIn(ExperimentalLayoutApi::class) val keyboardUp = WindowInsets.isImeVisible
     LaunchedEffect(keyboardUp) { if (!keyboardUp && searching) focus.clearFocus() }
     // nothing matches the search: the field shakes its head
@@ -77,7 +76,7 @@ fun BoxScope.HomePill(vm: SportsViewModel, navDp: Float, imeDp: () -> Float, dra
     /** How far a swipe toward [to] has pulled its page in (0..1). */
     fun progress(to: Sheet, x: Float, y: Float) = when (to) {
         Sheet.PAGES -> x / screenW
-        Sheet.CALENDAR -> -y / 220f
+        Sheet.CALENDAR -> -y / screenH // the calendar rises with the thumb, 1:1
         else -> -x / screenW
     }.coerceIn(0f, 1f)
     val shake = shakeOffset(noMatch)
@@ -128,7 +127,7 @@ fun BoxScope.HomePill(vm: SportsViewModel, navDp: Float, imeDp: () -> Float, dra
                     enabled = !searching && !menu,
                     onStart = { swipeTo = null; swipeOpen = 0f },
                     onMove = { x, y ->
-                        // the first move decides: up, the calendar from the bottom (220dp of drag brings it all the way);
+                        // the first move decides: up, the calendar from the bottom (following the thumb 1:1);
                         // sideways, the page at that side
                         if (swipeTo == null) swipeTo = if (abs(y) > abs(x)) { if (y < 0) Sheet.CALENDAR else return@panGesture } else if (x > 0) Sheet.PAGES else Sheet.SETTINGS
                         val p = progress(swipeTo!!, x, y)
@@ -172,7 +171,7 @@ fun BoxScope.HomePill(vm: SportsViewModel, navDp: Float, imeDp: () -> Float, dra
             Slot(!searching, enter = PILL_IN, exit = PILL_OUT) {
                 MainBarButtons(
                     onCalendar = { menu = false; vm.sheet = Sheet.CALENDAR },
-                    onFollow = { menu = false; vm.open(Page.Leagues, fromPlus = true) },
+                    onFollow = { menu = false; vm.searchAll() },
                     onMenu = { menu = !menu },
                     menuOpen = menu,
                     menuModifier = Modifier.onGloballyPositioned { dotsX = it.boundsInWindow().center.x / density },
@@ -224,9 +223,8 @@ fun MainBarButtons(onCalendar: () -> Unit, onFollow: () -> Unit, onMenu: () -> U
 private fun ColumnScope.HomeMenu(vm: SportsViewModel, close: () -> Unit) {
     val s = vm.settings
     SectionHeader(null, "Scores")
-    Box(Modifier.segment(0, 3)) { Item("refresh", "Refresh Now", null, onClick = { close(); vm.pullRefresh() }) }
-    Box(Modifier.segment(1, 3)) { Item("today", "Go to Today", null, onClick = { close(); vm.goToday() }) }
-    Box(Modifier.segment(2, 3)) { Item("calendar_month", "Calendar", null, onClick = { close(); vm.sheet = Sheet.CALENDAR }) }
+    Box(Modifier.segment(0, 2)) { Item("today", "Go to Today", null, onClick = { close(); vm.goToday() }) }
+    Box(Modifier.segment(1, 2)) { Item("calendar_month", "Calendar", null, onClick = { close(); vm.sheet = Sheet.CALENDAR }) }
     SectionHeader(null, "Browse")
     Box(Modifier.segment(0, 2)) { Item("star", "Following", null, onClick = { close(); vm.open(Page.Following) }) }
     Box(Modifier.segment(1, 2)) { Item("leaderboard", "Leagues & Standings", null, onClick = { close(); vm.open(Page.Leagues, fromPlus = true) }) }

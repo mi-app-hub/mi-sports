@@ -5,6 +5,7 @@ import com.jlees.misports.R
 
 val SymbolRes: Map<String, Int> = mapOf(
     "add" to R.drawable.sym_add,
+    "apps" to R.drawable.sym_apps,
     "arrow_back" to R.drawable.sym_arrow_back,
     "arrow_forward" to R.drawable.sym_arrow_forward,
     "bar_chart" to R.drawable.sym_bar_chart,
@@ -64,6 +65,8 @@ val SymbolRes: Map<String, Int> = mapOf(
     "sports_golf" to R.drawable.sym_sports_golf,
     "sports_hockey" to R.drawable.sym_sports_hockey,
     "sports_mma" to R.drawable.sym_sports_mma,
+    "sports_rugby" to R.drawable.sym_sports_rugby,
+    "sports_volleyball" to R.drawable.sym_sports_volleyball,
     "sports_motorsports" to R.drawable.sym_sports_motorsports,
     "sports_soccer" to R.drawable.sym_sports_soccer,
     "sports_tennis" to R.drawable.sym_sports_tennis,

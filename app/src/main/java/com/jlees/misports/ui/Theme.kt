@@ -27,20 +27,14 @@ import com.jlees.misports.ui.common.UiConfig
 import com.jlees.misports.ui.common.appFont
 import com.jlees.misports.ui.common.appTypography
 import com.materialkolor.PaletteStyle
-import com.materialkolor.rememberDynamicColorScheme
+import com.materialkolor.dynamicColorScheme
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MiTheme(s: Settings, activity: android.app.Activity, content: @Composable () -> Unit) {
     val dark = when (s.themeMode) { ThemeMode.LIGHT -> false; ThemeMode.DARK -> true; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
     val ctx = LocalContext.current
-    val baseScheme = if (s.accentColor == DYNAMIC_ACCENT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-    } else rememberDynamicColorScheme(
-        seedColor = Color(hexColor(s.accentColor)), isDark = dark,
-        style = if (s.accentColor == GRAY_ACCENT) PaletteStyle.Monochrome else PaletteStyle.Vibrant,
-    )
-    val scheme = if (dark && s.pureBlack) remember(baseScheme) { pureBlack(baseScheme) } else baseScheme
+    val scheme = remember(s.accentColor, dark, s.pureBlack) { colorScheme(ctx, s, dark) }
     val ui = UiConfig(scheme, dark, s.cornerRadius, s.fontScale, s.uiPadding, appFont(s.font), pureBlack = dark && s.pureBlack, listStyle = s.listStyle,
         vivid = if (s.accentColor == DYNAMIC_ACCENT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) null else Color(hexColor(s.accentColor)))
     // the latest settings, read at each haptic: Gesture Haptics switched off takes effect at once
@@ -49,6 +43,17 @@ fun MiTheme(s: Settings, activity: android.app.Activity, content: @Composable ()
     MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), typography = appTypography(s.font)) {
         CompositionLocalProvider(LocalUi provides ui, LocalHaptics provides haptics, content = content)
     }
+}
+
+/** The scheme for [s] in light or [dark]: from the accent seed, or the wallpaper (Adaptive), Pure Black applied. The app's and the widgets'. */
+fun colorScheme(ctx: android.content.Context, s: Settings, dark: Boolean): androidx.compose.material3.ColorScheme {
+    val base = if (s.accentColor == DYNAMIC_ACCENT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+    } else dynamicColorScheme(
+        seedColor = Color(hexColor(s.accentColor)), isDark = dark,
+        style = if (s.accentColor == GRAY_ACCENT) PaletteStyle.Monochrome else PaletteStyle.Vibrant,
+    )
+    return if (dark && s.pureBlack) pureBlack(base) else base
 }
 
 /** The home page's background. Light mode mixes in a little accent, so it doesn't read as colourless. */

@@ -12,6 +12,12 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.zip.GZIPInputStream
 
+/** ESPN (or another source) answered, but not with what was asked: 4xx "it has none of this", 5xx "it failed". */
+class HttpStatus(val code: Int) : IOException("HTTP $code") {
+    /** It has none of this (a league without team stats, a player without a career page): no use trying again. */
+    val missing get() = code in 400..499
+}
+
 object Http {
     /** The text at [url]; throws IOException on any failure (no network, a timeout, an error status). Never on the main thread. */
     fun get(url: String): String = stream(url) { it.readBytes().decodeToString() }
@@ -24,12 +30,31 @@ object Http {
             c.setRequestProperty("Accept-Encoding", "gzip")
             c.setRequestProperty("Accept", "application/json")
             val code = c.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code")
+            if (code !in 200..299) throw HttpStatus(code)
             return (if (c.contentEncoding == "gzip") GZIPInputStream(c.inputStream) else c.inputStream).use(read)
         } finally { c.disconnect() }
     }
 
-    fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+}
+
+/**
+ * Answers kept for [ttlMs]: each key is fetched at most that often. A fetch that fails gives the last good answer if
+ * there is one (without counting as fresh), else the failure. At most [max] keys are kept (the least recently used go).
+ */
+class Expiring<K, V>(private val ttlMs: Long, private val max: Int = Int.MAX_VALUE) {
+    private val held = object : LinkedHashMap<K, Pair<Long, V>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, Pair<Long, V>>) = size > max
+    }
+    fun get(key: K, fetch: () -> V): V {
+        val last = synchronized(this) { held[key] }
+        if (last != null && System.currentTimeMillis() - last.first < ttlMs) return last.second
+        val v = try { fetch() } catch (e: Exception) { return last?.second ?: throw e }
+        synchronized(this) { held[key] = System.currentTimeMillis() to v }
+        return v
+    }
+
+    /** Forgets everything kept: the next ask for each key fetches it again. */
+    fun clear() = synchronized(this) { held.clear() }
 }
 
 object Espn {
@@ -38,6 +63,14 @@ object Espn {
     private val DAY = DateTimeFormatter.BASIC_ISO_DATE
 
     fun dayKey(d: LocalDate): String = d.format(DAY)
+
+    /**
+     * Pages' answers (a team's schedule, roster, stats, news; a player's bio, log, career), kept 2 minutes: a page's tabs
+     * and its search share one fetch, and going back to a tab doesn't fetch again; on disk too (Saved), for when the
+     * network fails. Live scores (scoreboards, a game's summary) never come from here.
+     */
+    private val recent = Expiring<String, String>(120_000L, max = 20)
+    private fun page(url: String) = recent.get(url) { Saved.get(url) }
 
     private fun base(l: League) = "$SITE/${l.sport}/${l.slug}"
     private fun withQuery(l: League, url: String) = if (l.query.isEmpty()) url else url + (if ('?' in url) "&" else "?") + l.query
@@ -49,23 +82,50 @@ object Espn {
      * A whole month of a league (dates=YYYYMM; ESPN refuses day ranges), up to 1,000 games: enough for every pro league.
      * College leagues use their teams' schedules instead (monthFromSchedules).
      */
-    fun scoreboardMonth(l: League, month: java.time.YearMonth): List<Game> =
-        parseScoreboard(Http.get("${base(l)}/scoreboard?dates=${"%04d%02d".format(month.year, month.monthValue)}&limit=1000"), l)
-    fun summary(l: League, id: String): GameDetail? = parseSummary(Http.get("${base(l)}/summary?event=$id"), l)
+    fun scoreboardMonth(l: League, month: java.time.YearMonth): List<Game> = synchronized(monthLock) {
+        Http.stream("${base(l)}/scoreboard?dates=${"%04d%02d".format(month.year, month.monthValue)}&limit=1000") { parseScoreboard(parseJson(it), l) }
+    }
+    /**
+     * Months are fetched one at a time: a big league's month is megabytes of JSON (an NBA November, 215 games, about
+     * 5 MB), and the timeline asks for three at once. Read together they'd fill memory and stall the screen while it's
+     * cleared; one after another, each is read as it arrives and let go before the next.
+     */
+    private val monthLock = Any()
+    fun summary(l: League, id: String): GameDetail? = parseSummary(Saved.get("${base(l)}/summary?event=$id", keepEveryMs = 60_000), l)
 
-    fun teams(l: League): List<Team> = parseTeams(Http.get("${base(l)}/teams?limit=1000"), l)
-    fun team(l: League, id: String): TeamInfo? = parseTeamInfo(Http.get("${base(l)}/teams/$id"), l)
-    fun schedule(l: League, id: String): List<Game> = parseSchedule(Http.get("${base(l)}/teams/$id/schedule"), l)
-    fun roster(l: League, id: String): List<RosterGroup> = parseRoster(Http.get("${base(l)}/teams/$id/roster"))
-    fun injuries(l: League, teamId: String): List<Injury> = parseInjuries(Http.get("${base(l)}/injuries"), teamId)
-    fun teamStats(l: League, id: String): List<Pair<String, String>> = parseTeamStats(Http.get("${base(l)}/teams/$id/statistics"))
-    fun teamNews(l: League, id: String): List<Article> = parseNews(Http.get("${base(l)}/news?team=$id&limit=20"))
-    fun standings(l: League): List<StandingsGroup> = parseStandings(Http.get("https://site.api.espn.com/apis/v2/sports/${l.sport}/${l.slug}/standings"), l)
+    fun teams(l: League): List<Team> = parseTeams(page("${base(l)}/teams?limit=1000"), l)
+    fun team(l: League, id: String): TeamInfo? = parseTeamInfo(page("${base(l)}/teams/$id"), l)
+    /** Teams' seasons ("NBA:13"), kept 30 minutes and shared by the timeline's months (college teams) and the widgets. */
+    private val seasons = Expiring<String, List<Game>>(30 * 60_000L)
+    /** [id]'s season as last fetched within 30 minutes, else fetched ([schedule]). */
+    fun season(l: League, id: String): List<Game> = seasons.get("${l.name}:$id") { schedule(l, id) }
+    /** Forgets the seasons kept, so the next ask fetches them again (a widget's refresh button). */
+    fun forgetSeasons() = seasons.clear()
 
-    fun athlete(l: League, id: String): PlayerBio? = parseAthlete(Http.get("$CORE/${l.sport}/${l.slug}/athletes/$id"), l)
-    fun overview(l: League, id: String) = parseOverview(Http.get("$CORE/${l.sport}/${l.slug}/athletes/$id/overview"))
-    fun gameLog(l: League, id: String): StatTable? = parseGameLog(Http.get("$CORE/${l.sport}/${l.slug}/athletes/$id/gamelog"))
-    fun career(l: League, id: String): List<StatTable> = parseCareer(Http.get("$CORE/${l.sport}/${l.slug}/athletes/$id/stats"))
+    /**
+     * A team's season: ESPN's schedule, or where that fails on ESPN's side (rugby's always does) the league's scoreboards
+     * for the years around now, the team's games picked out. (ponytail: a year's scoreboard holds at most 1,000 games,
+     * so a league that big would come back short; only used when the schedule itself fails.)
+     */
+    fun schedule(l: League, id: String): List<Game> = try {
+        parseSchedule(page("${base(l)}/teams/$id/schedule"), l)
+    } catch (e: HttpStatus) {
+        if (e.missing) throw e
+        val y = LocalDate.now().year
+        val years = (y - 1..y + 1).map { yr -> runCatching { parseScoreboard(page("${base(l)}/scoreboard?dates=$yr&limit=1000"), l) } }
+        if (years.all { it.isFailure }) throw e
+        teamSeason(years.flatMap { it.getOrDefault(emptyList()) }, id)
+    }
+    fun roster(l: League, id: String): List<RosterGroup> = parseRoster(page("${base(l)}/teams/$id/roster"))
+    fun injuries(l: League, teamId: String): List<Injury> = parseInjuries(page("${base(l)}/injuries"), teamId)
+    fun teamStats(l: League, id: String): List<Pair<String, String>> = parseTeamStats(page("${base(l)}/teams/$id/statistics"))
+    fun teamNews(l: League, id: String): List<Article> = parseNews(page("${base(l)}/news?team=$id&limit=20"))
+    fun standings(l: League): List<StandingsGroup> = parseStandings(page("https://site.api.espn.com/apis/v2/sports/${l.sport}/${l.slug}/standings"), l)
 
-    fun search(q: String): List<Found> = parseSearch(Http.get("https://site.web.api.espn.com/apis/search/v2?query=${Http.enc(q)}&limit=8"))
+    fun athlete(l: League, id: String): PlayerBio? = parseAthlete(page("$CORE/${l.sport}/${l.slug}/athletes/$id"), l)
+    fun overview(l: League, id: String) = parseOverview(page("$CORE/${l.sport}/${l.slug}/athletes/$id/overview"))
+    fun gameLog(l: League, id: String): StatTable? = parseGameLog(page("$CORE/${l.sport}/${l.slug}/athletes/$id/gamelog"))
+    fun career(l: League, id: String): List<StatTable> = parseCareer(page("$CORE/${l.sport}/${l.slug}/athletes/$id/stats"))
+
+    fun search(q: String): List<Found> = parseSearch(Http.get("https://site.web.api.espn.com/apis/search/v2?query=${URLEncoder.encode(q, "UTF-8")}&limit=8"))
 }

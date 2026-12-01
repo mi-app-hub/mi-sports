@@ -25,10 +25,10 @@ fun alertsSection(vm: SportsViewModel) = SettingsSection("alerts", "Alerts", "no
         AlertSwitch(vm, "notifications_active", "Big Moments", "Every score and lead change while they play", { bigMoments }) { copy(bigMoments = it) }
     },
     SettingsRow("Game Starting", "start starting soon reminder kickoff tipoff") {
-        AlertSwitch(vm, "schedule", "Game Starting", "A heads-up 15 minutes before they play", { startAlerts }) { copy(startAlerts = it) }
+        AlertSwitch(vm, "schedule", "Game Starting", "A heads-up 15 minutes before they play", { startAlerts }, alarms = false) { copy(startAlerts = it) }
     },
     SettingsRow("Final Scores", "final result end game alerts") {
-        AlertSwitch(vm, "emoji_events", "Final Scores", "The result when they finish", { finalAlerts }) { copy(finalAlerts = it) }
+        AlertSwitch(vm, "emoji_events", "Final Scores", "The result when they finish", { finalAlerts }, alarms = false) { copy(finalAlerts = it) }
     },
     SettingsHeading("Background"),
     SettingsRow("Background Updates", "background refresh widgets job battery") {
@@ -39,10 +39,13 @@ fun alertsSection(vm: SportsViewModel) = SettingsSection("alerts", "Alerts", "no
     },
 ))
 
-/** An alert's switch: turning it on asks for what it needs first (notifications; on time, alarms), and stays off if refused. */
+/**
+ * An alert's switch: turning it on asks for what it needs first (notifications; with [alarms], Alarms & reminders for
+ * the live score to start by itself), and stays off if notifications are refused.
+ */
 @Composable
-private fun AlertSwitch(vm: SportsViewModel, icon: String, title: String, subtitle: String, value: Settings.() -> Boolean, set: Settings.(Boolean) -> Settings) {
-    val ask = rememberAlertAsk(vm)
+private fun AlertSwitch(vm: SportsViewModel, icon: String, title: String, subtitle: String, value: Settings.() -> Boolean, alarms: Boolean = true, set: Settings.(Boolean) -> Settings) {
+    val ask = rememberAlertAsk(vm, alarms)
     SwitchItem(icon, title, subtitle, vm.settings.value()) { on ->
         if (!on) vm.updateSettings { set(false) } else ask { granted -> if (granted) vm.updateSettings { set(true) } }
     }

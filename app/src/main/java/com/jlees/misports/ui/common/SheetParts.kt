@@ -3,7 +3,6 @@ package com.jlees.misports.ui.common
 
 import androidx.compose.ui.unit.Dp
 
-import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +19,12 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.roundToInt
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import kotlinx.coroutines.launch
 
 /**
  * A sheet's back swipe: [drag] reports how far (0..1 of the width), [release] whether to finish or spring back, and how
@@ -68,7 +73,7 @@ fun sheetPillSpace(): Dp = SheetPillSpace + WindowInsets.navigationBars.asPaddin
 @Composable
 fun BoxScope.SheetSearchPill(
     value: String, onChange: (String) -> Unit,
-    placeholder: String = "Search",
+    placeholder: String = "Search", autoFocus: Boolean = false,
 ) {
     val ui = LocalUi.current
     val back = LocalSheetBack.current
@@ -149,7 +154,7 @@ fun BoxScope.SheetSearchPill(
         ) {
             Box(Modifier.fillMaxWidth().height(70.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.graphicsLayer { alpha = (1f - m * 2f).coerceIn(0f, 1f) }) {
-                    SheetSearchField(value, onChange, placeholder = placeholder, onFocus = { typing = it })
+                    SheetSearchField(value, onChange, placeholder = placeholder, onFocus = { typing = it }, autoFocus = autoFocus)
                 }
                 if (m > 0.5f) Box(Modifier.wrapContentSize(unbounded = true).graphicsLayer { alpha = (m - 0.5f) * 2f }) { back?.morphContent?.invoke() }
             }
@@ -184,3 +189,48 @@ internal fun Modifier.morphToward(target: androidx.compose.ui.geometry.Rect?, re
             p.place(((target.left - rest.left) * m).roundToInt(), ((target.top - rest.top) * m).roundToInt())
         }
     }
+
+/**
+ * A sheet's pages, one over another: a new one slides in from the side it goes ([depth] growing: forward), and a swipe on
+ * the sheet's search Pill ([canBack]) pulls the top page away with the finger to show [below], letting go far enough
+ * calling [onBack]. Settings' sections and the pages sheet both stack this way. [page] is given each page's level
+ * ([depth] for the top one, one less for [below]): two can be on screen at once (sliding, or pulled aside), so that's
+ * what tells them apart.
+ */
+@Composable
+fun <K> SwipeBackStack(key: K, depth: Int, canBack: Boolean, below: K, onBack: () -> Unit, page: @Composable (K, Int) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val background = LocalUi.current.cs.surfaceContainerLow
+    val slide = remember { androidx.compose.animation.core.Animatable(0f) }
+    var backing by remember { mutableStateOf(false) }
+    var instant by remember { mutableStateOf(false) }
+    val back by rememberUpdatedState(onBack)
+    val sheetBack = LocalSheetBack.current
+    DisposableEffect(canBack, depth) {
+        sheetBack?.inner = if (!canBack) null else BackSwipe(
+            drag = { p -> backing = true; scope.launch { slide.snapTo(p) } },
+            release = { up, speed ->
+                scope.launch {
+                    if (up) { slide.animateTo(1f, Motion.switcher, initialVelocity = speed); instant = true; back() }
+                    else slide.animateTo(0f, androidx.compose.animation.core.tween(200))
+                    backing = false; slide.snapTo(0f)
+                }
+            },
+        )
+        onDispose { sheetBack?.inner = null }
+    }
+    var lastDepth by remember { mutableIntStateOf(depth) }
+    if (backing && canBack) Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().graphicsLayer { translationX = -size.width * 0.25f * (1f - slide.value) }) { page(below, depth - 1) }
+        Box(Modifier.fillMaxSize().graphicsLayer { translationX = size.width * slide.value; shadowElevation = 8.dp.toPx() }.background(background)) { page(key, depth) }
+    } else androidx.compose.animation.AnimatedContent(
+        key to depth, Modifier.fillMaxSize(), label = "pages",
+        transitionSpec = {
+            val forward = targetState.second >= lastDepth
+            lastDepth = targetState.second
+            if (instant) { instant = false; return@AnimatedContent androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None }
+            (slideInHorizontally(androidx.compose.animation.core.tween(220)) { if (forward) it / 3 else -it / 3 } + fadeIn(androidx.compose.animation.core.tween(160))) togetherWith
+                (slideOutHorizontally(androidx.compose.animation.core.tween(220)) { if (forward) -it / 4 else it / 4 } + fadeOut(androidx.compose.animation.core.tween(120)))
+        },
+    ) { (k, d) -> page(k, d) }
+}

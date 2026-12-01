@@ -4,16 +4,7 @@
 package com.jlees.misports.ui.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -29,12 +20,10 @@ import androidx.compose.ui.unit.dp
 import com.jlees.misports.BuildConfig
 import com.jlees.misports.SportsViewModel
 import com.jlees.misports.ui.common.*
-import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsView(vm: SportsViewModel) {
     val ui = LocalUi.current
-    val scope = rememberCoroutineScope()
     val search = vm.settingsSearch
     val list = rememberLazyListState()
     LaunchedEffect(search) { list.scrollToItem(0) }
@@ -120,38 +109,9 @@ fun SettingsView(vm: SportsViewModel) {
         }
     }
 
-    // swiping the search Pill right inside a section goes up a level, following the finger
-    val back = remember { androidx.compose.animation.core.Animatable(0f) }
-    var backing by remember { mutableStateOf(false) }
-    var instant by remember { mutableStateOf(false) }
-    val sheetBack = LocalSheetBack.current
-    DisposableEffect(openId) {
-        sheetBack?.inner = if (openId == null) null else BackSwipe(
-            drag = { p -> backing = true; scope.launch { back.snapTo(p) } },
-            release = { up, speed ->
-                scope.launch {
-                    if (up) { back.animateTo(1f, Motion.switcher, initialVelocity = speed); instant = true; openId = null }
-                    else back.animateTo(0f, tween(200))
-                    backing = false; back.snapTo(0f)
-                }
-            },
-        )
-        onDispose { sheetBack?.inner = null }
-    }
-
     Box(Modifier.fillMaxSize()) {
-        if (backing) Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().graphicsLayer { translationX = -size.width * 0.25f * (1f - back.value) }) { Page(null) }
-            Box(Modifier.fillMaxSize().graphicsLayer { translationX = size.width * back.value; shadowElevation = 8.dp.toPx() }.background(sheetBg)) { Page(openId) }
-        } else AnimatedContent(
-            openId, Modifier.fillMaxSize(), label = "settings page",
-            transitionSpec = {
-                if (instant) { instant = false; return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None }
-                val forward = targetState != null
-                (slideInHorizontally(tween(220)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(160))) togetherWith
-                    (slideOutHorizontally(tween(220)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(120)))
-            },
-        ) { Page(it) }
+        // a section over the main page; swiping the search Pill right inside one goes up a level, following the finger
+        SwipeBackStack(openId, if (openId == null) 0 else 1, canBack = openId != null, below = null, onBack = { openId = null }) { id, _ -> Page(id) }
         SheetSearchPill(search, { vm.settingsSearch = it; if (it.isNotEmpty()) openId = null })
     }
 }

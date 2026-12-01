@@ -1,4 +1,4 @@
-// Setting up a One Team, League Scoreboard or Standings widget: which team or league it shows (Android opens this when
+// Setting up a Team, Player, League or Standings widget: which team, player or league it shows (Android opens this when
 // the widget is added, and again from the widget's own "reconfigure").
 package com.jlees.misports.widgets
 
@@ -36,7 +36,8 @@ class WidgetSetup : ComponentActivity() {
         setResult(Activity.RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
         val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider?.className.orEmpty()
-        val teamWidget = provider.endsWith("TeamWidget") && !provider.endsWith("MyTeamsWidget")
+        val teamWidget = provider.endsWith(".TeamWidget")
+        val playerWidget = provider.endsWith(".PlayerWidget")
         fun done(value: String) {
             Thread { Widgets.choose(this, id, value); Widgets.updateAll(this) }.start()
             setResult(Activity.RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
@@ -45,14 +46,15 @@ class WidgetSetup : ComponentActivity() {
         setContent {
             var settings by remember { mutableStateOf<Settings?>(null) }
             var teams by remember { mutableStateOf<List<Team>>(emptyList()) }
+            var players by remember { mutableStateOf<List<com.jlees.misports.sports.Player>>(emptyList()) }
             LaunchedEffect(Unit) {
-                withContext(Dispatchers.IO) { SportsData.get(this@WidgetSetup).let { teams = it.follows.teams; settings = it.settings } }
+                withContext(Dispatchers.IO) { SportsData.get(this@WidgetSetup).let { teams = it.follows.teams; players = it.follows.players; settings = it.settings } }
             }
             val s = settings ?: return@setContent
             MiTheme(s, this) {
                 val ui = LocalUi.current
                 Column(Modifier.fillMaxSize().background(ui.cs.surfaceContainerLow).windowInsetsPadding(WindowInsets.systemBars)) {
-                    Txt(if (teamWidget) "Choose a Team" else "Choose a League", 28f, ui.cs.onSurface, ui.extrabold, Modifier.padding(start = 24.dp, top = 16.dp, bottom = 16.dp))
+                    Txt(if (teamWidget) "Choose a Team" else if (playerWidget) "Choose a Player" else "Choose a League", 28f, ui.cs.onSurface, ui.extrabold, Modifier.padding(start = 24.dp, top = 16.dp, bottom = 16.dp))
                     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (teamWidget) {
                             if (teams.isEmpty()) item { EmptyState("star", "No Teams Yet") }
@@ -62,8 +64,25 @@ class WidgetSetup : ComponentActivity() {
                                     Txt(t.name, 16f, ui.cs.onSurface, ui.bold, Modifier.padding(start = 15.dp), maxLines = 1)
                                 }
                             }
-                        } else items(League.entries.filter { it.hasTeams || !provider.endsWith("StandingsWidget") }, key = { it.name }) { l ->
-                            Box(Modifier.listRow()) { Item(l.icon, l.title, null, onClick = { done(l.name) }) }
+                        } else if (playerWidget) {
+                            // the players you follow (a widget for one is picked from them)
+                            if (players.isEmpty()) item { EmptyState("person", "No Players Yet") }
+                            items(players, key = { it.key }) { p ->
+                                Row(Modifier.fillMaxWidth().listRow().touchable { done(p.key) }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Logo(p.photo ?: com.jlees.misports.sports.headshotUrl(p.league, p.id), p.name, 36.dp, round = true)
+                                    Txt(p.name, 16f, ui.cs.onSurface, ui.bold, Modifier.padding(start = 15.dp), maxLines = 1)
+                                }
+                            }
+                        } else {
+                            // as the Leagues page shows them: a heading per sport, and who plays where the name doesn't say
+                            val standings = provider.endsWith("StandingsWidget")
+                            League.groups.forEach { (sport, leagues) ->
+                                val shown = leagues.filter { it.hasTeams || !standings }
+                                if (shown.isNotEmpty()) {
+                                    item(key = "h:$sport") { com.jlees.misports.ui.settings.SectionHeader(null, sport) }
+                                    items(shown, key = { it.name }) { l -> Box(Modifier.listRow()) { Item(l.icon, l.title, l.gender, onClick = { done(l.name) }) } }
+                                }
+                            }
                         }
                     }
                 }

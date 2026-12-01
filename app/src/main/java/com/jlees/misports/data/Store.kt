@@ -17,8 +17,8 @@ import kotlinx.serialization.json.encodeToStream
 
 val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true; isLenient = true }
 
-/** One JSON file per key in app-private storage, written atomically. */
-class JsonStore(private val dir: File) {
+/** One JSON file per key in app-private storage, written atomically. A [cache]'s unreadable files are deleted, not kept aside. */
+class JsonStore(private val dir: File, private val cache: Boolean = false) {
     init { dir.mkdirs() }
 
     /** A file was there but couldn't be read, and was kept aside as "<key>.json.broken-<time>" (the app says so). */
@@ -33,11 +33,17 @@ class JsonStore(private val dir: File) {
         val f = File(dir, "$key.json")
         if (!f.exists()) return null
         return try { json.decodeFromString(s, f.readText()) } catch (_: Exception) {
+            if (cache) { f.delete(); return null }
             f.renameTo(File(dir, "$key.json.broken-${System.currentTimeMillis()}"))
             keptAside = true
             null
         }
     }
+
+    /** The keys saved here (the files' names without ".json"). */
+    fun keys(): List<String> = dir.listFiles { f -> f.name.endsWith(".json") }?.map { it.name.removeSuffix(".json") }.orEmpty()
+
+    fun delete(key: String) { File(dir, "$key.json").delete() }
 
     /**
      * A failed write (storage full) keeps the last good file; the next change tries again. Written as a stream, never as

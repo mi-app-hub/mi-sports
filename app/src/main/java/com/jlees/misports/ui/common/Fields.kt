@@ -3,7 +3,6 @@ package com.jlees.misports.ui.common
 
 import androidx.compose.ui.draw.clip
 
-import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,7 +15,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jlees.misports.ui.common.*
@@ -45,7 +43,9 @@ fun SheetSearchField(
 ) {
     val ui = LocalUi.current
     val fr = remember { FocusRequester() }
-    if (autoFocus) LaunchedEffect(Unit) { fr.requestFocus() } // opened to type in: the keyboard comes straight up
+    // opened to type in: the keyboard comes straight up (each time it's asked for, so a page opened onto a sheet that's
+    // already up, its Pill staying, gets it too)
+    LaunchedEffect(autoFocus) { if (autoFocus) fr.requestFocus() }
     Row(
         // the main Pill's field: a lighter tone inside the Pill's bar, the same height and corners
         Modifier.fillMaxWidth().height(49.dp)

@@ -30,8 +30,8 @@ No account, no cookies, no device identifiers.
   downloading it if you choose Install, and that version's release notes for What's New.
 
 While mi. Sports is closed it checks the games you follow only when something needs it: about every 15 minutes with
-an alert turned on, hourly for widgets on your home screen (Settings › Alerts › Background Updates, optionally on Wi-Fi
-only). A pinned game's live notification checks about once a minute, only while that game is on or about to start.
+an alert turned on, hourly for widgets on your home screen, and about once a minute while a game they show is on
+(every 5 minutes with the screen off; Settings › Alerts › Background Updates, optionally on Wi-Fi only). A pinned game's live notification checks about once a minute, only while that game is on or about to start.
 
 ## Permissions
 

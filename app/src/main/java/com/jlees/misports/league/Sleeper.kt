@@ -23,6 +23,13 @@ object Sleeper {
     private const val BASE = "https://api.sleeper.app/v1"
     private val ser = MapSerializer(String.serializer(), SleeperPlayer.serializer())
     @Volatile private var held: Pair<Long, Map<String, SleeperPlayer>>? = null
+    /** A week's stats or projections for every player ("stats/2026/11"), fetched at most every 6 hours. */
+    private val weeks = Expiring<String, kotlinx.serialization.json.JsonElement?>(6 * 3_600_000L)
+    private fun week(kind: String, season: String, wk: Int) = weeks.get("$kind/$season/$wk") { parseJson(Saved.get("$BASE/$kind/nfl/regular/$season/$wk")) }
+
+    /** The NFL's current season and week, fetched at most hourly. */
+    private val states = Expiring<Unit, kotlinx.serialization.json.JsonElement?>(3_600_000L)
+    private fun state() = states.get(Unit) { parseJson(Saved.get("$BASE/state/nfl")) }
 
     /** ESPN player id → Sleeper's record: from memory, the cache folder (under a day old), or Sleeper. Off the main thread. */
     @Synchronized
@@ -41,12 +48,12 @@ object Sleeper {
     /** What Sleeper adds to an NFL player's page: their place on the depth chart, injury, and fantasy points. */
     fun forPlayer(ctx: Context, espnId: String): Extra? {
         val p = players(ctx)[espnId] ?: return null
-        val week = parseJson(Http.get("$BASE/state/nfl"))
+        val week = state()
         val season = week["season"].str
         val wk = week["display_week"].num?.toInt() ?: week["week"].num?.toInt()
         val fantasy = if (season == null || wk == null) emptyList() else runCatching {
-            val last = parseJson(Http.get("$BASE/stats/nfl/regular/$season/${wk - 1}"))[p.sleeperId]
-            val next = parseJson(Http.get("$BASE/projections/nfl/regular/$season/$wk"))[p.sleeperId]
+            val last = week("stats", season, wk - 1)[p.sleeperId]
+            val next = week("projections", season, wk)[p.sleeperId]
             listOfNotNull(
                 last["pts_ppr"].num?.let { "Week ${wk - 1} Fantasy" to "${"%.1f".format(it)} pts (PPR)" + (last["pos_rank_ppr"].num?.takeIf { r -> r < 999 }?.let { r -> " · #${r.toInt()}" } ?: "") },
                 next["pts_ppr"].num?.let { "Week $wk Projection" to "${"%.1f".format(it)} pts (PPR)" },
@@ -91,5 +98,5 @@ fun depthChart(roster: List<RosterGroup>, sleeper: Map<String, SleeperPlayer>): 
     )
     return placed.groupBy { it.second }.toList()
         .sortedBy { (pos, _) -> order.indexOf(pos).let { if (it < 0) 99 else it } }
-        .map { (pos, ps) -> RosterGroup(pos, ps.sortedBy { it.third }.map { (p, _, o) -> RosterPlayer(p.id, p.name, p.jersey, p.position, p.photo, "$pos$o") }) }
+        .map { (pos, ps) -> RosterGroup(pos, ps.sortedBy { it.third }.map { (p, _, o) -> RosterPlayer(p.id, p.name, p.jersey, p.photo, "$pos$o") }) }
 }

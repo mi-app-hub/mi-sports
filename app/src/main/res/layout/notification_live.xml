@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The live notification, folded: just the logos and the score ([logo] 21 – 17 [logo]), the clock small at the end
+     (live/Notify.kt). A side whose logo couldn't be had shows its abbreviation instead. Text styles are the system's
+     notification ones, so they follow its light or dark. The logos' descriptions (each team's name, for TalkBack) are
+     set in code, hence the lint ignore. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools" tools:ignore="ContentDescription"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:gravity="center_vertical">
+    <ImageView android:id="@+id/away_logo" android:layout_width="24dp" android:layout_height="24dp" android:scaleType="fitCenter" />
+    <TextView android:id="@+id/away_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" android:maxLines="1" android:visibility="gone" />
+    <TextView android:id="@+id/score" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"
+        android:textSize="17sp" android:textStyle="bold" android:maxLines="1" />
+    <ImageView android:id="@+id/home_logo" android:layout_width="24dp" android:layout_height="24dp" android:scaleType="fitCenter" />
+    <TextView android:id="@+id/home_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title" android:maxLines="1" android:visibility="gone" />
+    <TextView android:id="@+id/status" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:layout_marginStart="12dp" android:gravity="end" android:textAppearance="@android:style/TextAppearance.Material.Notification"
+        android:maxLines="1" android:ellipsize="end" />
+</LinearLayout>

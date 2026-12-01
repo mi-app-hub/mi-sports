@@ -21,7 +21,6 @@ class MainActivity : ComponentActivity() {
         Notify.channels(this)
         vm.start()
         if (savedInstanceState == null) handle(intent)
-        addFollowShortcut()
         setContent { if (vm.ready) App(vm, this) }
     }
 
@@ -32,23 +31,13 @@ class MainActivity : ComponentActivity() {
         when (i?.action) {
             OPEN_GAME -> {
                 val league = runCatching { League.valueOf(i.getStringExtra("league") ?: "") }.getOrNull() ?: return
-                val id = i.getStringExtra("id") ?: return
+                // any app can send this: an id is letters and digits only, as it goes into ESPN's address
+                val id = i.getStringExtra("id")?.takeIf { it.isNotEmpty() && it.all(Char::isLetterOrDigit) } ?: return
                 vm.sheet = Sheet.NONE
                 vm.open(Page.GamePage(league, id))
             }
-            FOLLOW -> vm.open(Page.Leagues, fromPlus = true)
+            FOLLOW -> vm.searchAll()
         }
-    }
-
-    /** "Follow a Team" on the app icon (long-press it), opening what the + opens. */
-    private fun addFollowShortcut() {
-        val sm = getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
-        if (sm.dynamicShortcuts.any { it.id == "follow" }) return
-        sm.dynamicShortcuts = listOf(
-            android.content.pm.ShortcutInfo.Builder(this, "follow").setShortLabel("Follow a Team")
-                .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.shortcut_follow))
-                .setIntent(Intent(FOLLOW, null, this, MainActivity::class.java)).build(),
-        )
     }
 
     override fun onStart() { super.onStart(); vm.visible = true }

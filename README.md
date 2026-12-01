@@ -15,26 +15,27 @@
 </p>
 
 <p align="center">
-  <img src="docs/public/images/home.jpg" width="240" alt="The games you follow on one timeline, a live game tinted and larger" />
+  <img src="docs/public/images/home.jpg" width="240" alt="The games you follow on one timeline: yesterday's results above, today on its own card" />
   <img src="docs/public/images/calendar.jpg" width="240" alt="The calendar: how many games you follow on each day" />
   <img src="docs/public/images/player.jpg" width="240" alt="A player's page: their info, depth chart and fantasy points" />
 </p>
 
 **mi. Sports** is a scores app that shows you your games and nothing else. Follow teams, players or whole leagues
-(the NFL, NBA, MLB, NHL and WNBA, college football and basketball, the Premier League, MLS, LaLiga, Bundesliga, Serie A
-and the Champions League, plus Formula 1, golf, tennis and UFC), and they come together on one timeline: today first,
+(52 leagues: the NFL, NBA, MLB, NHL, WNBA and more; college football, basketball, baseball, hockey, volleyball and field
+hockey; the Premier League and sixteen more soccer competitions; rugby, the AFL and lacrosse; Formula 1, IndyCar and
+NASCAR; four golf tours; tennis, UFC and Bellator), and they come together on one timeline: today first,
 past results above, games to come below, with whatever's on now standing out. A calendar marks every day you have
 games. Open a game for its box score, plays, team stats, odds and win chance; a team for its form, schedule, roster,
 depth chart, standings and news; a player for their info, season, game log and career. Pin a game to your
 notifications to follow it live, and put what you follow on your home screen.
 
-**[Download](https://github.com/mi-app-hub/mi-sports/releases/latest)**
+**[Website](https://mi-app-hub.github.io/mi-sports/)** · **[User Guide](https://mi-app-hub.github.io/mi-sports/user/)** · **[Releases](https://github.com/mi-app-hub/mi-sports/releases)**
 
 ## Highlights
 - **Only what you follow**: teams, players and leagues; nothing else crowds the page. Browse any league from its page,
   its scores, teams and standings included, without following it.
 - **One timeline**: opens at today; scroll up through past results, down through games to come, three years back and
-  a year ahead, each day split by league. Games on now are bigger and tinted, with a LIVE badge.
+  a year ahead, each day split by league. Games on now are bigger, with a red LIVE badge.
 - **A calendar of your games**: swipe the Pill up, and every day with a game you follow shows how many.
 - **One Pill**: + follows something, hold to search teams and players, swipe right for what you follow, left for
   Settings, up for the calendar.
@@ -46,12 +47,14 @@ notifications to follow it live, and put what you follow on your home screen.
 - **Odds**: the line and total under games to come, the moneylines on the game's page. One switch hides them all.
 - **Pin a game**: an ongoing notification with the live score, gone at full time (or pinned ahead, it comes up at the
   start). Optional alerts for big moments, games starting and final scores.
-- **Widgets**: Following, One Team, a League Scoreboard and Standings.
+- **Widgets**: Following, Team, Player and League scroll through days of games, past and to come, opening at today
+  with today highlighted and a Today button to come back; plus Standings. They wear the app's theme and accent.
+- **Works offline**: when ESPN can't be reached, what was loaded last stays on screen, the timeline and pages
+  included.
 - **Private**: no account, nothing about you leaves your phone, and backups are one file you keep.
 
 ## Install
-Download `mi-sports-<version>-release.apk` from the [latest release](https://github.com/mi-app-hub/mi-sports/releases/latest)
-and open it. mi. Sports updates itself from GitHub releases.
+Download `mi-sports-<version>-release.apk` from the [releases](https://github.com/mi-app-hub/mi-sports/releases) and open it. mi. Sports updates itself from GitHub releases.
 
 ## Build from source
 ```

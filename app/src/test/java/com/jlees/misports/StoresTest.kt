@@ -53,4 +53,33 @@ class StoresTest {
         assertEquals("Cowboys", f.teams.single().short)
         assertTrue(f.players.isEmpty() && f.leagues.isEmpty())
     }
+
+    @Test fun pinsSaveAndLoadBack() {
+        val d = dir()
+        val f = FollowStore(JsonStore(d))
+        val team = Team(League.NFL, "2", "Bills")
+        f.togglePin(team); f.togglePin(League.EPL)
+        assertTrue(f.isPinned(team))
+        f.savers.forEach { it.writeNow() }
+        val again = FollowStore(JsonStore(d)).apply { load() }
+        assertTrue(again.isPinned(team) && again.isPinned(League.EPL))
+        again.togglePin(team)
+        assertFalse(again.isPinned(team))
+    }
+
+    @Test fun savedMonthsKeepOnlyTheOnesAroundNow() {
+        val dir = Files.createTempDirectory("months").toFile()
+        val cache = JsonStore(dir, cache = true)
+        val now = java.time.YearMonth.of(2026, 12)
+        for (m in listOf("2025-06", "2026-08", "2026-09", "2026-12", "2027-03", "2027-04")) cache.write(m, ScoresStore.Month.serializer(), ScoresStore.Month(emptyList(), 0))
+        ScoresStore(JsonStore(Files.createTempDirectory("data").toFile()), cache).trimMonths(now)
+        assertEquals(listOf("2026-09", "2026-12", "2027-03"), cache.keys().sorted())
+    }
+
+    @Test fun anUnreadableCacheFileIsDeletedNotKeptAside() {
+        val dir = Files.createTempDirectory("months").toFile()
+        File(dir, "2026-12.json").writeText("{broken")
+        assertNull(JsonStore(dir, cache = true).read("2026-12", ScoresStore.Month.serializer()))
+        assertEquals(0, dir.listFiles()!!.size)
+    }
 }

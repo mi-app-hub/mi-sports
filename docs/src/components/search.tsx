@@ -17,9 +17,9 @@ interface SearchResult {
 const MOCK_DATA: SearchResult[] = [
   // User Guide
   { title: "The Pill", type: "User Guide", href: "/user#the-pill", excerpt: "Follow, the calendar, Following, Settings, search and the ⋮ menu." },
-  { title: "Follow a Team, Player or League", type: "User Guide", href: "/user#following", excerpt: "Tap + for the leagues; Follow from any page, or a star in a list." },
+  { title: "Follow a Team, Player or League", type: "User Guide", href: "/user#following", excerpt: "Tap + to search every team, player and league; Follow from any page, or a star in a list." },
   { title: "The Timeline", type: "User Guide", href: "/user#timeline", excerpt: "Today first: scroll up for past results, down for games to come." },
-  { title: "Live Games", type: "User Guide", href: "/user#timeline", excerpt: "Bigger and tinted, with a LIVE badge; scores refresh while a game is on." },
+  { title: "Live Games", type: "User Guide", href: "/user#timeline", excerpt: "Bigger, with a red LIVE badge; scores refresh while a game is on." },
   { title: "The Calendar", type: "User Guide", href: "/user#calendar", excerpt: "Swipe the Pill up: how many of your games are on each day." },
   { title: "Games", type: "User Guide", href: "/user#games", excerpt: "Summary, box score, plays, team stats, odds and win chance." },
   { title: "Teams", type: "User Guide", href: "/user#teams", excerpt: "Form, next and last game, roster, injuries, depth chart, standings, stats, news." },
@@ -28,7 +28,7 @@ const MOCK_DATA: SearchResult[] = [
   { title: "Formula 1 Standings", type: "User Guide", href: "/user#leagues", excerpt: "Drivers, constructors and the season's winners." },
   { title: "Pin a Game", type: "User Guide", href: "/user#pin", excerpt: "Its live score in an ongoing notification, gone at full time." },
   { title: "Alerts", type: "User Guide", href: "/user#pin", excerpt: "Live Notification, Big Moments, Game Starting and Final Scores." },
-  { title: "Widgets", type: "User Guide", href: "/user#widgets", excerpt: "Following, One Team, League Scoreboard and Standings." },
+  { title: "Widgets", type: "User Guide", href: "/user#widgets", excerpt: "Following, Team, Player, League and Standings, in the app's theme." },
   { title: "Search", type: "User Guide", href: "/user#search", excerpt: "Hold the Pill to find teams and players in every league." },
   { title: "Privacy Policy", type: "User Guide", href: "/privacy", excerpt: "mi. Sports collects no personal data: what stays on your device and every connection it makes." },
   // Settings
@@ -41,6 +41,8 @@ const MOCK_DATA: SearchResult[] = [
   { title: "Background Updates", type: "Settings", href: "/user#setting-background-updates", excerpt: "Keep widgets up to date while closed." },
   { title: "Theme", type: "Settings", href: "/user#setting-theme", excerpt: "Light, Dark or System." },
   { title: "Accent Color", type: "Settings", href: "/user#setting-accent-color", excerpt: "Your wallpaper's colours, or one of mi.'s." },
+  { title: "Pull to Refresh", type: "Settings", href: "/user#setting-pull-to-refresh", excerpt: "Pull down at the top of a game to refresh it." },
+  { title: "App Icon", type: "Settings", href: "/user#setting-app-icon", excerpt: "The home-screen icon dark or light, picked from previews." },
   { title: "Back Up", type: "Settings", href: "/user#setting-back-up", excerpt: "What you follow and your settings, in one file." },
   { title: "Data Sources", type: "Settings", href: "/user#setting-data-sources", excerpt: "ESPN, MLB, NHL, OpenF1, Jolpica and Sleeper." },
   // Dev Guide

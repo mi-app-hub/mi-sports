@@ -28,24 +28,19 @@ class ScoresRulesTest {
         assertEquals("Final/OT", statusLine(game("1", GameState.FINAL, status = "Final/OT"), utc, false))
     }
 
-    @Test fun dayTitles() {
-        val today = LocalDate.of(2026, 11, 26)
-        assertEquals("Today", dayTitle(today, today))
-        assertEquals("Yesterday", dayTitle(today.minusDays(1), today))
-        assertEquals("Tomorrow", dayTitle(today.plusDays(1), today))
-        assertEquals("Saturday", dayTitle(today.plusDays(2), today, Locale.US))
-        assertEquals("Dec 10", dayTitle(today.plusDays(14), today, Locale.US))
-        assertEquals("Jan 3, 2027", dayTitle(LocalDate.of(2027, 1, 3), today, Locale.US))
-    }
-
-    @Test fun timelineDays() {
-        val today = LocalDate.of(2026, 11, 26)
-        assertEquals("Today", timelineDay(today, today))
-        assertEquals("Yesterday", timelineDay(today.minusDays(1), today))
-        assertEquals("Tomorrow", timelineDay(today.plusDays(1), today))
-        assertEquals("never a bare weekday", "Sat, Nov 28", timelineDay(today.plusDays(2), today, Locale.US))
-        assertEquals("Mon, Nov 23", timelineDay(today.minusDays(3), today, Locale.US))
-        assertEquals("Fri, Jan 1, 2027", timelineDay(LocalDate.of(2027, 1, 1), today, Locale.US))
+    @Test fun dayWordsFollowTheBrand() {
+        val today = LocalDate.of(2026, 11, 26) // a Thursday
+        assertEquals("Today", dayHeading(today, today))
+        assertEquals("Yesterday", dayHeading(today.minusDays(1), today))
+        assertEquals("Tomorrow", dayHeading(today.plusDays(1), today))
+        // headings: the weekday and the date in full
+        assertEquals("Saturday, November 28", dayHeading(today.plusDays(2), today, Locale.US))
+        assertEquals("Friday, January 1, 2027", dayHeading(LocalDate.of(2027, 1, 1), today, Locale.US))
+        // in a line: the weekday within a week, else the short date
+        assertEquals("Saturday", shortDay(today.plusDays(2), today, Locale.US))
+        assertEquals("Monday", shortDay(today.minusDays(3), today, Locale.US))
+        assertEquals("Dec 12", shortDay(LocalDate.of(2026, 12, 12), today, Locale.US))
+        assertEquals("Jan 1, 2027", shortDay(LocalDate.of(2027, 1, 1), today, Locale.US))
     }
 
     @Test fun counts() {
@@ -56,6 +51,64 @@ class ScoresRulesTest {
         assertEquals("Updated 5 min ago", updatedAgo(0, 5 * 60_000))
         assertEquals("Updated 1 hour ago", updatedAgo(0, 61 * 60_000))
         assertEquals("Updated 3 days ago", updatedAgo(0, 3 * 24 * 3_600_000L))
+    }
+
+    @Test fun aMonthFetchedOfflineIsntEmpty() {
+        val a = game("1", GameState.FINAL); val b = game("2", GameState.FINAL)
+        // offline: nothing at all, so what's held stays (not saved as a month with no games, fresh for a day)
+        assertNull(monthResult(listOf(null, null)))
+        // one league failed: what came back is kept
+        assertEquals(listOf(a), monthResult(listOf(listOf(a), null)))
+        // a month with no games is a real answer, not a failure
+        assertEquals(listOf(a, b), monthResult(listOf(listOf(a), listOf(b))))
+        assertEquals(emptyList<Game>(), monthResult(listOf(emptyList())))
+    }
+
+    @Test fun lineScores() {
+        fun g(l: League, state: GameState, a: Pair<String, List<String>>, h: Pair<String, List<String>>) = Game("1", l, 0, state, "", "",
+            listOf(Side("a", "Away", score = a.first, periods = a.second), Side("h", "Home", score = h.first, home = true, periods = h.second)))
+        // a football game under way: the quarters so far, adding up to each score
+        val nfl = lineScore(g(League.NFL, GameState.LIVE, "28" to listOf("14", "14", "0"), "10" to listOf("0", "10", "0")))!!
+        assertEquals(listOf("Q1", "Q2", "Q3"), nfl.labels)
+        assertEquals(listOf("14", "14", "0"), nfl.rows[0].second)
+        // overtime is labelled, and its column stays when someone scored in it
+        assertEquals(listOf("Q1", "Q2", "Q3", "Q4", "OT"), lineScore(g(League.NBA, GameState.FINAL, "110" to listOf("25", "25", "25", "25", "10"), "105" to listOf("25", "25", "25", "25", "5")))!!.labels)
+        // rugby league's unused extra-time slots go; rugby union's "periods" are running totals (0, 40 for a 40): no table
+        assertEquals(listOf("H1", "H2"), lineScore(g(League.NRL, GameState.FINAL, "19" to listOf("6", "13", "0", "0"), "18" to listOf("12", "6", "0", "0")))!!.labels)
+        assertNull(lineScore(g(League.PREMRUGBY, GameState.FINAL, "40" to listOf("0", "40", "0", "0"), "34" to listOf("0", "34", "0", "0"))))
+        // volleyball: each set's points, though the score is sets won
+        val vb = lineScore(g(League.WCVB, GameState.FINAL, "3" to listOf("25", "25", "25"), "0" to listOf("12", "11", "16")))!!
+        assertEquals(listOf("S1", "S2", "S3"), vb.labels)
+        // hockey: P1-P3, then OT
+        assertEquals(listOf("P1", "P2", "P3", "OT"), lineScore(g(League.NHL, GameState.FINAL, "3" to listOf("1", "1", "0", "1"), "2" to listOf("0", "2", "0", "0")))!!.labels)
+        assertEquals(listOf("28", "10"), nfl.totals)
+        // tennis: each set's games (a tiebreak's points kept), the sets each has won as the total; a set under way isn't won yet
+        val t = Game("1", League.ATP, 0, GameState.LIVE, "", "", listOf(Side("a", "Alcaraz", sets = listOf("6", "6⁵", "3")), Side("b", "Sinner", sets = listOf("4", "7⁷", "2"))))
+        val tl = lineScore(t)!!
+        assertEquals(listOf("1", "2", "3"), tl.labels)
+        assertEquals(listOf("1", "1"), tl.totals)
+        assertEquals(listOf("6", "6⁵", "3"), tl.rows[0].second)
+        // nothing before it starts, or with no periods
+        assertNull(lineScore(g(League.NFL, GameState.PRE, "0" to emptyList(), "0" to emptyList())))
+        assertNull(lineScore(g(League.EPL, GameState.FINAL, "1" to emptyList(), "1" to emptyList())))
+    }
+
+    @Test fun gameKeysLeague() {
+        assertEquals(League.NFL, leagueOfKey("NFL:401772"))
+        // a league this version doesn't know (a saved pin from another version) is skipped, not a crash
+        assertNull(leagueOfKey("CRICKET:1"))
+        assertNull(leagueOfKey(""))
+    }
+
+    @Test fun updatedGoesByWhatCanStillChange() {
+        val now = 1_000_000_000L
+        // a finished day fetched long ago doesn't make the live scores look stale
+        val over = Scoreboard(League.NHL, "20261129", listOf(game("1", GameState.FINAL)), now - 24 * 60_000)
+        val live = Scoreboard(League.NFL, "20261129", listOf(game("2", GameState.LIVE)), now - 10_000)
+        assertEquals(now - 10_000, shownFetchedAt(listOf(over, live), now))
+        // all over: the oldest
+        assertEquals(now - 24 * 60_000, shownFetchedAt(listOf(over, over.copy(fetchedAt = now)), now))
+        assertNull(shownFetchedAt(emptyList(), now))
     }
 
     @Test fun refreshOnlyWhileSomethingIsOnOrSoon() {
@@ -108,6 +161,12 @@ class ScoresRulesTest {
         assertEquals("H2", periodName(League.MCBB, 2))
         assertEquals("P2", periodName(League.NHL, 2))
         assertEquals("2nd Half", periodName(League.EPL, 2))
+        assertEquals("2nd Half", periodName(League.SIXNATIONS, 2))
+        assertEquals("1st Half", periodName(League.NRL, 1))
+        assertEquals("Q4", periodName(League.AFL, 4))
+        assertEquals("OT", periodName(League.NLL, 5))
+        assertEquals("Q3", periodName(League.WCFH, 3))
+        assertEquals("Set 5", periodName(League.WCVB, 5))
     }
 
     // ---- following
@@ -136,6 +195,8 @@ class ScoresRulesTest {
         assertEquals("each once, in the leagues' order", listOf(League.NFL, League.NBA, League.EPL, League.ATP), f.leagueSet())
         assertEquals(listOf(League.NFL, League.ATP), f.alertLeagues())
         assertTrue(monthFromSchedules(League.CFB) && !monthFromSchedules(League.NFL))
+        // a busy month of college baseball or volleyball passes ESPN's 1,000-game cap; college hockey stays under it
+        assertTrue(monthFromSchedules(League.CBASE) && monthFromSchedules(League.WCVB) && !monthFromSchedules(League.MCHOCKEY))
         assertEquals(listOf("1", "2"), f.scheduleTeams(League.NFL))
     }
 
@@ -165,5 +226,110 @@ class ScoresRulesTest {
         val d = LocalDate.of(2026, 11, 26)
         assertEquals(listOf(d, d.plusDays(1)), checkDays(d, false))
         assertEquals(listOf(d, d.plusDays(1), d.minusDays(1)), checkDays(d, true))
+    }
+
+    @Test fun freshScoresWinOverTheMonthsCopy() {
+        val old = game("1", GameState.PRE, start = 10)
+        val live = game("1", GameState.LIVE, start = 10, a = "3")
+        val other = game("2", GameState.FINAL, start = 5)
+        val merged = freshest(listOf(live), listOf(old, other))
+        assertEquals(listOf("2", "1"), merged.map { it.id })
+        assertEquals(GameState.LIVE, merged.last().state)
+    }
+
+    @Test fun calendarLiveDotsComeFromFreshScores() {
+        val now = 1_764_000_000_000L // a day in UTC
+        val day = java.time.Instant.ofEpochMilli(now).atZone(utc).toLocalDate()
+        val monthCopy = game("1", GameState.PRE, start = now)
+        val fresh = game("1", GameState.LIVE, start = now)
+        assertEquals("the month's hour-old copy alone shows nothing live", emptySet<LocalDate>(), daysOnNow(listOf(monthCopy), utc))
+        assertEquals(setOf(day), daysOnNow(freshest(listOf(fresh), listOf(monthCopy)), utc))
+    }
+
+    @Test fun backgroundCheckFetchesWidgetLeaguesFollowedOrNot() {
+        val f = Follows(teams = listOf(Team(League.NBA, "1", "Mine")), leagues = listOf(League.NFL))
+        assertEquals("alerts only: your teams' and players' leagues", listOf(League.NBA), checkLeagues(f, false, listOf(League.EPL)))
+        assertEquals(listOf(League.NFL, League.NBA, League.EPL), checkLeagues(f, true, listOf(League.EPL, League.NBA)))
+    }
+
+    @Test fun refreshFetchesOnlyMonthsThatCanStillChange() {
+        val today = LocalDate.of(2026, 11, 28)
+        val ym = { y: Int, m: Int -> java.time.YearMonth.of(y, m) }
+        // scrolled back two years: only this month and the one ahead come again (not 25 months of finished games)
+        assertEquals(listOf(ym(2026, 11), ym(2026, 12)), monthsToRefresh(ym(2024, 11), ym(2026, 12), today))
+        // a range all in the past: nothing to fetch again
+        assertEquals(emptyList<java.time.YearMonth>(), monthsToRefresh(ym(2025, 1), ym(2025, 6), today))
+        // a range all ahead: every month of it
+        assertEquals(listOf(ym(2027, 1), ym(2027, 2)), monthsToRefresh(ym(2027, 1), ym(2027, 2), today))
+    }
+
+    @Test fun teamStatBars() {
+        assertEquals(1880.0, statValue("31:20")!!, 0.0)
+        assertEquals(45.5, statValue("45.5%")!!, 0.0)
+        assertEquals(4.0, statValue("4-12")!!, 0.0)
+        assertNull(statValue("--"))
+        assertEquals(0.25f, statShare("10", "30")!!, 0.001f)
+        assertEquals(0.5f, statShare("0", "0")!!, 0.001f)
+        assertNull(statShare("--", "3"))
+    }
+
+    @Test fun barColoursShowOnThePageAndTellTheSidesApart() {
+        val cowboys = Side("6", "Cowboys", color = "002a5c", altColor = "b0b7bc")
+        val eagles = Side("21", "Eagles", color = "06424d", altColor = "000000")
+        // dark mode: the Cowboys' navy is too dark to show, so their silver; the Eagles' green shows
+        assertEquals("b0b7bc" to "06424d", barColors(cowboys, eagles, dark = true).let { it.first to it.second })
+        // light mode: navy and midnight green are too alike to tell apart, so the Eagles take their black
+        assertEquals("002a5c" to "000000", barColors(cowboys, eagles, dark = false))
+        // two teams in alike reds: the home side takes its other colour
+        val a = Side("1", "A", color = "c8102e"); val b = Side("2", "B", color = "ce1126", altColor = "ffd100")
+        assertEquals("c8102e" to "ffd100", barColors(a, b, dark = true))
+        assertEquals(null to null, barColors(Side("1", "A"), null, dark = true))
+    }
+
+    @Test fun footballFieldMarks() {
+        // the away side (going right) at the opponent's 35, 2nd & 7: the ball at 65, the line to gain at 72
+        assertEquals(FieldMarks(65f, 72f, true), fieldMarks(FieldSpot("21", 35, 2, 7, ""), "21", "6"))
+        // the home side (going left) on its own 20, 1st & 10
+        assertEquals(FieldMarks(80f, 70f, false), fieldMarks(FieldSpot("6", 80, 1, 10, ""), "21", "6"))
+        // goal to go: no line to gain
+        assertEquals(FieldMarks(97f, null, true), fieldMarks(FieldSpot("21", 3, 1, 3, ""), "21", "6"))
+        assertNull(fieldMarks(FieldSpot("99", 50, 1, 10, ""), "21", "6"))
+    }
+
+    @Test fun statusSaysTheDayWhenItIsntToday() {
+        val today = LocalDate.of(2026, 11, 26)
+        fun at(d: LocalDate, hour: Int) = d.atTime(hour, 30).atZone(utc).toInstant().toEpochMilli()
+        val tomorrow = game("1", GameState.PRE, start = at(today.plusDays(1), 19))
+        assertEquals("Tomorrow · 7:30 PM", statusWithDay(tomorrow, utc, false, today, Locale.US))
+        assertEquals("Saturday · 7:30 PM", statusWithDay(tomorrow.copy(start = at(today.plusDays(2), 19)), utc, false, today, Locale.US))
+        assertEquals("7:30 PM", statusWithDay(tomorrow.copy(start = at(today, 19)), utc, false, today, Locale.US))
+        assertEquals("Final · Yesterday", statusWithDay(game("2", GameState.FINAL, start = at(today.minusDays(1), 19), status = "Final"), utc, false, today, Locale.US))
+        assertEquals("Q3 4:12", statusWithDay(game("3", GameState.LIVE, start = at(today.minusDays(1), 23), status = "Q3 4:12"), utc, false, today, Locale.US))
+    }
+
+    @Test fun pinnedThingsGamesComeUpByThemselves() {
+        val bills = Team(League.NFL, "2", "Bills")
+        val pins = Follows(teams = listOf(bills))
+        val billsGame = Game("9", League.NFL, 0, GameState.LIVE, "Q1", sides = listOf(Side("2", "Bills"), Side("12", "Chiefs")))
+        assertTrue(pinnedByItself(billsGame, Follows(), pins, liveNotification = false))
+        assertFalse(pinnedByItself(billsGame, Follows(teams = listOf(bills)), Follows(), liveNotification = false))
+        assertTrue(pinnedByItself(billsGame, Follows(teams = listOf(bills)), Follows(), liveNotification = true))
+        // the background check looks at a pinned league even with nothing followed in it
+        assertEquals(listOf(League.EPL), checkLeagues(Follows(), false, emptyList(), Follows(leagues = listOf(League.EPL))))
+    }
+
+    @Test fun whatPinsAGame() {
+        val bills = Team(League.NFL, "2", "Buffalo Bills", "Bills", "BUF")
+        val g = Game("9", League.NFL, 0, GameState.PRE, "", sides = listOf(Side("2", "Buffalo Bills"), Side("12", "Kansas City Chiefs")))
+        assertEquals("Every Bills game is pinned", pinReason(g, Follows(), Follows(teams = listOf(bills)), false))
+        assertEquals("Every NFL game is pinned", pinReason(g, Follows(), Follows(leagues = listOf(League.NFL)), false))
+        assertEquals("Live Notification pins your games", pinReason(g, Follows(teams = listOf(bills)), Follows(), true))
+        assertNull(pinReason(g, Follows(teams = listOf(bills)), Follows(), false))
+    }
+
+    @Test fun unpinnedGamesAreHonouredForADay() {
+        val now = 1_000_000_000_000L
+        val list = listOf("old" to now - 25 * 3_600_000L, "recent" to now - 3_600_000L)
+        assertEquals(listOf("recent"), keptUnpinned(list, now) { it.second }.map { it.first })
     }
 }

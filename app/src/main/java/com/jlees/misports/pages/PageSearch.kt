@@ -1,17 +1,16 @@
-// Searching inside a page: on a player, their info, stats, games and news; on a team, its players, games, stats,
-// injuries and news; on a league, its teams, players and games. (Elsewhere the Pill searches every team and player.)
+// Searching inside a page, only what's on it: on a player, their info, stats, games and news; on a team, its players,
+// games, stats, injuries and news; on a league, its teams, players and games; on a game, its leaders, box score,
+// plays and team stats; on Following and Leagues, what's listed there. (Searching everything is the home Pill's.)
 // Each loads what it searches once (not again as you type) and filters as you type.
 package com.jlees.misports.pages
 
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import com.jlees.misports.Page
 import com.jlees.misports.SportsViewModel
 import com.jlees.misports.home.GameCard
-import com.jlees.misports.home.GroupHeader
 import com.jlees.misports.league.Jolpica
 import com.jlees.misports.league.Sleeper
 import com.jlees.misports.sports.*
@@ -25,13 +24,16 @@ fun searchHint(p: Page?): String = when (p) {
     is Page.PlayerPage -> "Search ${p.name}"
     is Page.TeamPage -> "Search ${p.team.short.ifEmpty { p.team.name }}"
     is Page.LeaguePage -> "Search ${p.league.short}"
-    else -> "Search teams and players"
+    is Page.GamePage -> "Search This Game"
+    Page.Following -> "Search Following"
+    Page.Leagues -> "Search Leagues"
+    Page.Search, null -> "Search Everything"
 }
 
-/** Whether a page searches itself (rather than every team and player). */
-fun searchesItself(p: Page?) = p is Page.PlayerPage || p is Page.TeamPage || p is Page.LeaguePage
-
 private fun String.has(q: String) = contains(q, ignoreCase = true)
+
+/** The leagues whose names (or sport) match [q]. */
+private fun leaguesMatching(q: String) = League.entries.filter { it.title.has(q) || it.short.has(q) || it.sport.has(q) }
 
 /**
  * [t] cut to what matches [q]: the columns whose label matches (all rows), else the rows whose name matches (all
@@ -60,11 +62,9 @@ fun PlayerSearch(vm: SportsViewModel, league: League, id: String, q: String) {
             val tables = d.tables.mapNotNull { it.matching(q) }
             val news = d.news.filter { it.headline.has(q) || it.summary.has(q) }
             if (facts.isEmpty() && tables.isEmpty() && news.isEmpty()) item(key = "none") { EmptyState("search", "No Matches") }
-            if (facts.isNotEmpty()) item(key = "h:f") { GroupHeader("Info") }
-            itemsIndexed(facts, key = { i, _ -> "f:$i" }) { _, (k, v) -> InfoRow(k, v) }
-            if (tables.isNotEmpty()) item(key = "h:s") { GroupHeader("Stats") }
-            itemsIndexed(tables, key = { i, _ -> "s:$i" }) { _, t -> StatTableView(t) }
-            news(news)
+            section("f", "Info", facts) { (k, v) -> InfoRow(k, v) }
+            section("s", "Stats", tables) { StatTableView(it) }
+            section("n", "News", news) { ArticleRow(it) }
         }
     }
 }
@@ -90,15 +90,11 @@ fun TeamSearch(vm: SportsViewModel, team: Team, q: String) {
             val injuries = d.injuries.filter { it.name.has(q) || it.status.has(q) || it.note.has(q) }
             val news = d.news.filter { it.headline.has(q) || it.summary.has(q) }
             if (players.isEmpty() && games.isEmpty() && stats.isEmpty() && injuries.isEmpty() && news.isEmpty()) item(key = "none") { EmptyState("search", "No Matches") }
-            if (players.isNotEmpty()) item(key = "h:p") { GroupHeader("Players") }
-            items(players, key = { "p:${it.id}" }) { p -> FollowRow(p.photo, p.name, p.line, round = true, onClick = { vm.open(Page.PlayerPage(team.league, p.id, p.name)) }) }
-            if (games.isNotEmpty()) item(key = "h:g") { GroupHeader("Games") }
-            items(games, key = { "g:${it.id}" }) { g -> GameCard(g, vm.settings.showOdds, vm.follows.all) { vm.open(Page.GamePage(g.league, g.id, g)) } }
-            if (injuries.isNotEmpty()) item(key = "h:i") { GroupHeader("Injuries") }
-            itemsIndexed(injuries, key = { i, _ -> "i:$i" }) { _, inj -> InfoRow(inj.name, listOf(inj.status, inj.note).filter { it.isNotEmpty() }.joinToString(" · ")) }
-            if (stats.isNotEmpty()) item(key = "h:s") { GroupHeader("Stats") }
-            itemsIndexed(stats, key = { i, _ -> "s:$i" }) { _, (k, v) -> InfoRow(k, v) }
-            news(news)
+            section("p", "Players", players, { "p:${it.id}" }) { p -> FollowRow(p.photo, p.name, p.line, round = true, onClick = { vm.open(Page.PlayerPage(team.league, p.id, p.name)) }) }
+            section("g", "Games", games, { "g:${it.id}" }) { g -> GameCard(g, vm.settings.showOdds, vm.follows.all) { vm.open(Page.GamePage(g.league, g.id, g)) } }
+            section("i", "Injuries", injuries) { inj -> InfoRow(inj.name, listOf(inj.status, inj.note).filter { it.isNotEmpty() }.joinToString(" · ")) }
+            section("s", "Stats", stats) { (k, v) -> InfoRow(k, v) }
+            section("n", "News", news) { ArticleRow(it) }
         }
     }
 }
@@ -126,12 +122,9 @@ fun LeagueSearch(vm: SportsViewModel, league: League, q: String) {
             val games = d.games.filter { g -> g.sides.any { it.name.has(q) || it.abbrev.has(q) } || g.title?.has(q) == true }
             val tables = d.tables.mapNotNull { it.matching(q) }
             if (teams.isEmpty() && games.isEmpty() && tables.isEmpty() && players.isEmpty()) item(key = "none") { EmptyState("search", "No Matches") }
-            if (teams.isNotEmpty()) item(key = "h:t") { GroupHeader("Teams") }
-            items(teams, key = { it.key }) { t -> TeamRow(vm, t, t.abbrev) { vm.open(Page.TeamPage(t)) } }
-            if (players.isNotEmpty()) item(key = "h:p") { GroupHeader("Players") }
-            items(players, key = { it.key }) { p -> FoundRow(vm, p) }
-            if (games.isNotEmpty()) item(key = "h:g") { GroupHeader("Games") }
-            items(games, key = { "g:${it.id}" }) { g -> GameCard(g, vm.settings.showOdds, vm.follows.all) { vm.open(Page.GamePage(g.league, g.id, g)) } }
+            section("t", "Teams", teams, { it.key }) { t -> TeamRow(vm, t, t.abbrev) { vm.open(Page.TeamPage(t)) } }
+            section("p", "Players", players, { it.key }) { p -> FoundRow(vm, p) }
+            section("g", "Games", games, { "g:${it.id}" }) { g -> GameCard(g, vm.settings.showOdds, vm.follows.all) { vm.open(Page.GamePage(g.league, g.id, g)) } }
             itemsIndexed(tables, key = { i, _ -> "t:$i" }) { _, t -> StatTableView(t) }
         }
     }
@@ -139,7 +132,90 @@ fun LeagueSearch(vm: SportsViewModel, league: League, q: String) {
 
 private class LeagueData(val teams: List<Team>, val games: List<Game>, val tables: List<StatTable>)
 
-private fun LazyListScope.news(news: List<Article>) {
-    if (news.isNotEmpty()) item(key = "h:n") { GroupHeader("News") }
-    itemsIndexed(news, key = { i, _ -> "n:$i" }) { _, a -> ArticleRow(a) }
+/** A game: its leaders, players' lines in the box score, plays, team stats and info (a field or match: who's in it). */
+@Composable
+fun GameSearch(vm: SportsViewModel, league: League, id: String, seed: Game?, q: String) {
+    val (all, retry) = rememberLoad("$league:$id:search") {
+        if (league.kind == Kind.TEAMS) Espn.summary(league, id)
+        else Espn.scoreboardNow(league).firstOrNull { it.id == id }?.let { GameDetail(it) }
+    }
+    PageList {
+        loaded(all, retry) { d ->
+            val g = d?.game ?: seed
+            val sides = g?.sides.orEmpty().filter { it.name.has(q) || it.abbrev.has(q) }.takeIf { g?.league?.kind != Kind.TEAMS }.orEmpty()
+            val leaders = d?.leaders.orEmpty().filter { it.name.has(q) || it.category.has(q) || it.teamAbbrev.has(q) }
+            // each side's box score cut to the matching players (or the matching columns)
+            val box = d?.box.orEmpty().flatMap { (team, tables) -> tables.mapNotNull { it.matching(q) }.map { team to it } }
+            val plays = d?.plays.orEmpty().filter { it.text.has(q) }
+            val stats = d?.teamStats.orEmpty().filter { it.first.has(q) }
+            val info = d?.info.orEmpty().filter { it.has(q) }
+            if (g == null || listOf(sides, leaders, box, plays, stats, info).all { it.isEmpty() }) item(key = "none") { EmptyState("search", "No Matches") }
+            if (g == null) return@loaded
+            section("f", "Players", sides, { "f:${it.id}" }) { s -> InfoRow(s.name, listOfNotNull(s.place, s.score, s.record).joinToString(" · ")) }
+            section("l", "Leaders", leaders) { l -> LeaderRow(vm, g, l) }
+            section("b", "Box Score", box) { (team, t) ->
+                StatTableView(StatTable(listOf(team, t.title).filter { it.isNotEmpty() }.joinToString(" · "), t.labels, t.rows),
+                    onPlayer = { pid, name -> vm.open(Page.PlayerPage(league, pid, name)) }, nameLines = 2)
+            }
+            section("p", "Plays", plays.take(100), { "p:${it.id}" }) { p -> PlayRow(p, g) }
+            section("s", "Team Stats", stats) { (label, a, h) -> TeamStatRow(g, label, a, h) }
+            section("i", "Info", info) { line -> InfoRow("", line) }
+        }
+    }
+}
+
+/** Following: the teams, players and leagues you follow whose names match. */
+@Composable
+fun FollowingSearch(vm: SportsViewModel, q: String) {
+    val f = vm.follows
+    val teams = f.teams.filter { it.name.has(q) || it.abbrev.has(q) || it.league.title.has(q) }
+    val players = f.players.filter { it.name.has(q) || it.teamName?.has(q) == true }
+    val leagues = f.leagues.filter { it.title.has(q) || it.short.has(q) }
+    PageList {
+        if (teams.isEmpty() && players.isEmpty() && leagues.isEmpty()) item(key = "none") { EmptyState("search", "No Matches") }
+        section("t", "Teams", teams, { it.key }) { t -> TeamRow(vm, t) { vm.open(Page.TeamPage(t)) } }
+        section("p", "Players", players, { it.key }) { p -> PlayerRow(vm, p) }
+        section("g", "Leagues", leagues, { "L:${it.name}" }) { l -> LeagueRow(vm, l) }
+    }
+}
+
+/** Leagues: the leagues whose names (or sport) match. */
+@Composable
+fun LeaguesSearch(vm: SportsViewModel, q: String) {
+    val leagues = leaguesMatching(q)
+    PageList {
+        if (leagues.isEmpty()) item(key = "none") { EmptyState("search", "No Matches") }
+        section("g", "Leagues", leagues, { "L:${it.name}" }) { l -> LeagueRow(vm, l) }
+    }
+}
+
+/**
+ * Search, opened from the + (or Following's Search All): everything there is to follow. The leagues whose names (or
+ * sport) match, and ESPN's teams and players, after a pause in typing.
+ */
+@Composable
+fun EverythingSearch(vm: SportsViewModel, q: String) {
+    val leagues = leaguesMatching(q)
+    // (the query answered, what ESPN found): the last answer stays up while the next is on its way, and "No Matches"
+    // waits for the answer to this query
+    val answer by produceState("" to emptyList<Found>(), q) {
+        if (q.length < 2) { value = q to emptyList(); return@produceState }
+        delay(350)
+        value = q to withContext(Dispatchers.IO) { runCatching { Espn.search(q) }.getOrDefault(emptyList()) }
+    }
+    val teams = answer.second.filterIsInstance<Found.TeamHit>()
+    val players = answer.second.filterIsInstance<Found.PlayerHit>()
+    PageList {
+        section("g", "Leagues", leagues, { "L:${it.name}" }) { l -> LeagueRow(vm, l) }
+        section("t", "Teams", teams, { it.key }) { f -> FoundRow(vm, f) }
+        section("p", "Players", players, { it.key }) { f -> FoundRow(vm, f) }
+        if (answer.first == q && leagues.isEmpty() && teams.isEmpty() && players.isEmpty()) item(key = "none") { EmptyState("search", "No Matches") }
+    }
+}
+
+/** A group of matches: its heading, then its rows ([key]: each row's, else its place); nothing when none match. */
+private fun <T> LazyListScope.section(id: String, title: String, list: List<T>, key: ((T) -> Any)? = null, row: @Composable (T) -> Unit) {
+    if (list.isEmpty()) return
+    item(key = "h:$id") { Heading(title) }
+    itemsIndexed(list, key = { i, x -> key?.invoke(x) ?: "$id:$i" }) { _, x -> row(x) }
 }

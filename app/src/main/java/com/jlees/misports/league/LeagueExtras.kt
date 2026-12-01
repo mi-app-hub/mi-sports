@@ -24,7 +24,7 @@ object LeagueExtras {
     }.getOrNull()
 
     /** The game's date in the US Eastern zone, which both leagues' schedules go by. */
-    private fun usDay(g: Game) = Instant.ofEpochMilli(g.start).atZone(ZoneId.of("America/New_York")).toLocalDate().toString()
+    private fun usDay(g: Game) = g.day(ZoneId.of("America/New_York")).toString()
 
     private fun mlbAtBat(g: Game): Extra? {
         val sched = parseJson(Http.get("https://statsapi.mlb.com/api/v1/schedule?sportId=1&date=${usDay(g)}"))

@@ -1,4 +1,4 @@
-// Backup and restore: one .misportsdata file, a zip holding data.json ({settings, follows, players, leagues}). No cloud, no account: the
+// Backup and restore: one .misportsdata file, a zip holding data.json ({settings, follows, players, leagues, pins}). No cloud, no account: the
 // user puts the file wherever they like. Unknown keys are ignored, so an older app reads a newer backup. Scores aren't
 // in it: they're fetched again.
 package com.jlees.misports.data
@@ -25,6 +25,8 @@ class Backup(
     val follows: List<Team> = emptyList(),
     val players: List<Player> = emptyList(),
     val leagues: List<League> = emptyList(),
+    /** Teams, players and leagues whose every game is pinned to the notifications. */
+    val pins: com.jlees.misports.sports.Follows = com.jlees.misports.sports.Follows(),
 )
 
 object DataTransfer {
@@ -56,6 +58,7 @@ object DataTransfer {
         return Backup(
             b.settings.sanitized().migrated(), b.follows.filter { it.id.isNotBlank() }.distinctBy { it.key },
             b.players.filter { it.id.isNotBlank() }.distinctBy { it.key }, b.leagues.distinct(),
+            b.pins.copy(teams = b.pins.teams.filter { it.id.isNotBlank() }.distinctBy { it.key }, players = b.pins.players.filter { it.id.isNotBlank() }.distinctBy { it.key }, leagues = b.pins.leagues.distinct()),
         )
     }
 

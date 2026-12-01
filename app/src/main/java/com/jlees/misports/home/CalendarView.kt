@@ -12,9 +12,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,23 +49,27 @@ fun CalendarView(vm: SportsViewModel) {
     val pager = rememberPagerState(pageOf(YearMonth.from(vm.calendarDay))) { MONTHS }
     val month = base.plusMonths((pager.currentPage - THIS_MONTH).toLong())
     // the month showing (and the ones either side, for a quick swipe) is fetched; the chosen day stays inside it
-    LaunchedEffect(month) {
+    // (and again when what you follow changes, which clears the months)
+    LaunchedEffect(month, vm.follows.all) {
         vm.loadMonth(month); vm.loadMonth(month.plusMonths(1)); vm.loadMonth(month.minusMonths(1))
         if (YearMonth.from(vm.calendarDay) != month) vm.calendarDay = if (YearMonth.from(vm.today) == month) vm.today else month.atDay(1)
     }
     var query by remember { mutableStateOf("") }
     val follows = vm.follows.all
-    val monthGames = vm.scores.months[month]?.games
+    val monthGames = vm.followedIn(month)
     val day = vm.calendarDay
-    val dayGames = vm.calendarGames(day).let { g -> if (query.isBlank()) g else g.filter { game -> game.sides.any { it.name.contains(query.trim(), true) } } }
+    // worked out when what it reads changes (the day, its scores, the search), not on every redraw
+    // the live dots from the live days' fresh scores (a month's copy is up to an hour old)
+    val liveNow by remember { derivedStateOf { daysOnNow(vm.liveDays().flatMap { vm.calendarGames(it) }, ZoneId.systemDefault()) } }
+    val dayGames by remember { derivedStateOf { vm.calendarGames(vm.calendarDay).let { g -> if (query.isBlank()) g else g.filter { game -> game.sides.any { it.name.contains(query.trim(), true) } } } } }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = sheetPillSpace())) {
+        LazyColumn(Modifier.fillMaxSize().dismissKeyboardOnTap(), contentPadding = PaddingValues(bottom = sheetPillSpace())) {
             item(key = "month") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) { Sym("chevron_left", 24f, ui.cs.onSurface, label = "Previous month") }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Txt(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())), 20f, ui.cs.onSurface, ui.bold, maxLines = 1)
+                        Txt(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale())), 20f, ui.cs.onSurface, ui.bold, maxLines = 1)
                         Txt(when {
                             follows.isEmpty -> "Nothing followed yet"
                             monthGames == null -> "Loading…"
@@ -83,38 +85,29 @@ fun CalendarView(vm: SportsViewModel) {
             item(key = "grid") {
                 HorizontalPager(pager, Modifier.fillMaxWidth().height(CELL * 6 + GAP * 5), key = { it }) { page ->
                     val m = base.plusMonths((page - THIS_MONTH).toLong())
-                    val games = vm.scores.months[m]?.games.orEmpty()
+                    val games = remember(vm.scores.months[m], vm.follows.all) { vm.followedIn(m).orEmpty() }
                     val zone = ZoneId.systemDefault()
                     val counts = remember(games) { countByDay(games, zone) }
-                    val live = remember(games) { games.filter { it.state == GameState.LIVE }.map { java.time.Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() }.toSet() }
-                    MonthGrid(m, counts, live, day, vm.today) { vm.calendarDay = it }
+                    MonthGrid(m, counts, liveNow, day, vm.today) { vm.calendarDay = it }
                 }
             }
             item(key = "day") {
                 Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Txt(dayTitle(day, vm.today), 18f, ui.cs.onSurface, ui.bold, maxLines = 1)
+                        Txt(dayHeading(day, vm.today), 18f, ui.cs.onSurface, ui.bold, maxLines = 1)
                         Txt(countLine(dayGames), 13f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 1)
                     }
-                    if (day != vm.today) TextButton(onClick = {
+                    if (day != vm.today) TodayButton {
                         vm.calendarDay = vm.today
                         scope.launch { pager.animateScrollToPage(pageOf(YearMonth.from(vm.today))) }
-                    }) {
-                        Sym("today", 18f, ui.cs.primary, Modifier.padding(end = 6.dp)); Txt("Today", 14f, ui.cs.primary, ui.bold)
                     }
                 }
             }
-            if (follows.isEmpty) item(key = "none") {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    EmptyState("star", "Nothing Followed Yet", top = 24.dp)
-                    FilledTonalButton(onClick = { vm.open(Page.Leagues, fromPlus = true) }, Modifier.padding(top = 16.dp).height(48.dp)) {
-                        Txt("Follow Teams, Players or Leagues", 15f, ui.cs.onSecondaryContainer, ui.bold)
-                    }
-                }
-            } else if (dayGames.isEmpty()) item(key = "empty") { EmptyState("calendar_month", if (query.isBlank()) "Nothing This Day" else "No Matches", top = 24.dp) }
-            items(dayGames, key = { "${it.league}:${it.id}" }) { g ->
+            if (follows.isEmpty) item(key = "none") { com.jlees.misports.pages.NothingFollowed(top = 24.dp) { vm.searchAll() } }
+            else if (dayGames.isEmpty()) item(key = "empty") { EmptyState("calendar_month", if (query.isBlank()) "Nothing This Day" else "No Matches", top = 24.dp) }
+            items(dayGames, key = { it.key }) { g ->
                 Box(Modifier.padding(horizontal = listSides()).padding(bottom = listGap().dp)) {
-                    GameCard(g, vm.settings.showOdds, follows) { vm.open(Page.GamePage(g.league, g.id, g)) }
+                    GameCard(g, vm.settings.showOdds, follows, dayShown = true) { vm.open(Page.GamePage(g.league, g.id, g)) }
                 }
             }
         }
@@ -125,10 +118,11 @@ fun CalendarView(vm: SportsViewModel) {
 @Composable
 private fun Weekdays() {
     val ui = LocalUi.current
-    val first = WeekFields.of(Locale.getDefault()).firstDayOfWeek
+    val locale = locale()
+    val first = WeekFields.of(locale).firstDayOfWeek
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         repeat(7) { i ->
-            Txt(first.plus(i.toLong()).getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(3), 12f, ui.cs.onSurfaceVariant, ui.semibold,
+            Txt(first.plus(i.toLong()).getDisplayName(TextStyle.SHORT, locale).take(3), 12f, ui.cs.onSurfaceVariant, ui.semibold,
                 Modifier.weight(1f), align = TextAlign.Center, maxLines = 1)
         }
     }
@@ -137,7 +131,7 @@ private fun Weekdays() {
 @Composable
 private fun MonthGrid(month: YearMonth, counts: Map<LocalDate, Int>, live: Set<LocalDate>, selected: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit) {
     val first = month.atDay(1)
-    val lead = (first.dayOfWeek.value - WeekFields.of(Locale.getDefault()).firstDayOfWeek.value + 7) % 7
+    val lead = (first.dayOfWeek.value - WeekFields.of(locale()).firstDayOfWeek.value + 7) % 7
     val start = first.minusDays(lead.toLong())
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(GAP)) {
         repeat(6) { w ->
@@ -174,3 +168,7 @@ private fun DayCell(date: LocalDate, count: Int, live: Boolean, selected: Boolea
         if (live) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp).size(6.dp).clip(CircleShape).background(if (selected) ui.cs.onPrimary else ui.cs.primary))
     }
 }
+
+/** The phone's language as the screen sees it (read so the calendar's words change with it, not from a cached default). */
+@Composable
+private fun locale(): Locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]

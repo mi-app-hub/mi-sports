@@ -1,6 +1,11 @@
 // Shared UI primitives: Material 3 Expressive theme glue (color roles, Google Sans Flex, Material Symbols, motion).
 package com.jlees.misports.ui.common
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.CompositionLocalProvider
 
 import androidx.compose.runtime.compositionLocalOf
@@ -101,9 +106,7 @@ object Motion {
     val switcher = spring(dampingRatio = 0.9f, stiffness = 900f, visibilityThreshold = 0.001f)
 
     fun <T> fastSpatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.6f, stiffness = 800f) // pill swap, sheet open
-    fun <T> spatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)     // settles, resets
     fun <T> noBounce(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 600f)      // settles without overshoot (the Pill growing, the switcher's search)
-    fun <T> playful(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.5f, stiffness = 300f)     // toys (a fidget logo)
     fun <T> springBack(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.45f, stiffness = 500f) // the Pill settling after a drag
 
     /** Something arriving (a panel, a dialog): fast at first, settling gently into place (Material's emphasized decelerate). */
@@ -295,3 +298,18 @@ fun Modifier.paddingDp(start: () -> Float = { 0f }, top: () -> Float = { 0f }, e
 
 /** Full-screen catcher that swallows touches (TouchableWithoutFeedback backdrop). */
 fun Modifier.blockTouches(onTap: () -> Unit = {}) = this.clickable(MutableInteractionSource(), null, onClick = onTap)
+
+/**
+ * A tap anywhere in this (a search result, a row, a star) puts the keyboard away, as the tap goes on to do its job:
+ * it's seen first and left unconsumed, so the row's own click still happens. Lists that show search results use it.
+ */
+fun Modifier.dismissKeyboardOnTap(): Modifier = composed {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val up = waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (up != null) focus.clearFocus()
+        }
+    }
+}

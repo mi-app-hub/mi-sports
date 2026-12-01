@@ -53,4 +53,34 @@ class BackupTest {
         assertEquals(1, b.follows.size)
         assertTrue(b.players.isEmpty() && b.leagues.isEmpty())
     }
+
+    @Test fun appIconIsKeptAndReadByItsSavedName() {
+        val light = com.jlees.misports.data.AppIconStyle.LIGHT
+        val dark = com.jlees.misports.data.AppIconStyle.DARK
+        assertEquals(light, DataTransfer.decode(DataTransfer.encode(Backup(Settings(appIcon = light)))).settings.appIcon)
+        // saved as "light"; an older backup without it, or a name this version doesn't know, is the dark icon
+        assertTrue(DataTransfer.encode(Backup(Settings(appIcon = light))).contains("\"appIcon\":\"light\""))
+        assertEquals(dark, DataTransfer.decode("""{"settings":{"appIcon":"neon"}}""").settings.appIcon)
+        assertEquals(dark, DataTransfer.decode("""{"settings":{}}""").settings.appIcon)
+    }
+
+    @Test fun theLauncherEntriesOpenTheHandOffAndOnlyDarkStartsOn() {
+        // the home-screen entries applyAppIcon switches between; both open LaunchActivity, never MainActivity (Android
+        // closes the task an entry opened when it's turned off), and they're the only launcher entries
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        val aliases = Regex("""<activity-alias(.*?)</activity-alias>""", RegexOption.DOT_MATCHES_ALL).findAll(manifest).map { it.groupValues[1] }.toList()
+        listOf("AppIconDark" to true, "AppIconLight" to false).forEach { (name, on) ->
+            val a = aliases.single { it.contains("android:name=\".$name\"") }
+            assertTrue(a.contains("android:targetActivity=\".launcher.LaunchActivity\""))
+            assertTrue(a.contains("android.intent.category.LAUNCHER"))
+            assertEquals("$name enabled", on, a.contains("android:enabled=\"true\""))
+        }
+        assertEquals("only the entries are launcher entries", aliases.size, Regex("category.LAUNCHER").findAll(manifest).count())
+    }
+
+    @Test fun pinsGoInTheBackupAndOldBackupsHaveNone() {
+        val pins = com.jlees.misports.sports.Follows(teams = listOf(lakers), leagues = listOf(League.EPL))
+        assertEquals(pins, DataTransfer.decode(DataTransfer.encode(Backup(pins = pins))).pins)
+        assertTrue(DataTransfer.decode("""{"settings":{},"follows":[]}""").pins.isEmpty)
+    }
 }

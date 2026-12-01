@@ -31,7 +31,7 @@ import com.jlees.misports.ui.common.*
 private class Step(val text: String, val done: (SportsViewModel) -> Boolean)
 
 private val STEPS = listOf(
-    Step("Tap + to follow teams, players or leagues") { it.pages.contains(Page.Leagues) },
+    Step("Tap + to follow teams, players or leagues") { it.pages.contains(Page.Search) },
     Step("Swipe the Pill up for the calendar") { it.sheet == Sheet.CALENDAR },
     Step("Swipe the Pill right for what you follow") { it.sheet == Sheet.PAGES && it.pages.firstOrNull() == Page.Following },
     Step("Swipe the Pill left for Settings") { it.sheet == Sheet.SETTINGS },

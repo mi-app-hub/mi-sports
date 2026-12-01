@@ -118,3 +118,23 @@ fun ExpandItem(icon: String, title: String, subtitle: String?, value: String?, d
         if (open) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) { options { open = false } }
     }
 }
+
+/**
+ * A choice under an expanded row (mi-notes' kit): lined up under the row's title, an optional [leading] tile and
+ * [detail] line, a check when [selected].
+ */
+@Composable
+fun OptionRow(label: String, selected: Boolean, leading: (@Composable () -> Unit)? = null, detail: String? = null, onClick: () -> Unit) {
+    val ui = LocalUi.current
+    Row(
+        Modifier.fillMaxWidth().touchable(onClick = onClick).heightIn(min = 48.dp).padding(start = 72.dp, end = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) Box(Modifier.padding(end = 12.dp)) { leading() }
+        Column(Modifier.weight(1f).padding(vertical = if (detail != null) 6.dp else 0.dp)) {
+            Txt(label, 15f, ui.cs.onSurface, ui.semibold)
+            detail?.let { Txt(it, 12f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 2) }
+        }
+        if (selected) Sym("check", 20f, ui.cs.primary)
+    }
+}

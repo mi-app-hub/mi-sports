@@ -4,7 +4,6 @@ package com.jlees.misports.pages
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -12,6 +11,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import com.jlees.misports.Page
 import com.jlees.misports.SportsViewModel
@@ -25,66 +28,47 @@ fun PlayerPage(vm: SportsViewModel, league: League, id: String) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val (bio, retryBio) = rememberLoad("$league:$id") { Espn.athlete(league, id) ?: error("no player") }
     val b = (bio as? Load.Done)?.value
-    Column(Modifier.fillMaxSize()) {
-        when (bio) {
-            Load.Failed -> { Unreachable(retryBio); return@Column }
-            else -> Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 20.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Logo(b?.photo, b?.name ?: "", 72.dp, round = true)
-                Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                    Txt(b?.name ?: "", 20f, ui.cs.onSurface, ui.extrabold, maxLines = 2)
-                    // their team, with its logo (tap: its page), as SofaScore puts it under the name
-                    if (b?.team != null) Row(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).touchable { vm.open(Page.TeamPage(b.team)) }, verticalAlignment = Alignment.CenterVertically) {
-                        Logo(b.team.logo, b.team.name, 18.dp)
-                        Txt(b.team.name, 13f, ui.cs.onSurface, ui.semibold, Modifier.padding(start = 6.dp), maxLines = 1)
-                    }
-                    Txt(b?.headline?.substringBeforeLast(" · ${b.team?.name}")?.ifEmpty { null } ?: "", 13f, ui.cs.onSurfaceVariant, ui.regular, Modifier.padding(top = 2.dp), maxLines = 1)
-                }
-                // follow them: their games (their team's, or their own matches) come onto your scores and calendar
-                if (b != null) {
-                    val player = Player(league, b.id, b.name, b.photo, b.team?.id, b.team?.short?.ifEmpty { b.team.name })
-                    LaunchedEffect(player) { vm.follows.refreshDetails(player) } // a trade moves their games
-                    FollowButton(vm.follows.isFollowed(player)) { vm.toggleFollow(player) }
-                }
-            }
+    // scrolling folds the big profile into a slim bar (photo, name, pin and star), as a game's score does
+    val collapse = androidx.compose.runtime.saveable.rememberSaveable(saver = Collapse.Saver) { Collapse() }
+    val scope = rememberCoroutineScope()
+    val folding = remember(collapse) { collapse.connection() }
+    val lists = androidx.compose.runtime.saveable.rememberSaveable(saver = TabListsSaver) { HashMap<String, androidx.compose.foundation.lazy.LazyListState>() }
+    val currentTab by rememberUpdatedState(tab)
+    // a drag on the profile or the tabs scrolls the page too (the fold first, then the tab's list)
+    val dragTop = androidx.compose.foundation.gestures.rememberScrollableState { delta -> -(lists[currentTab]?.dispatchRawDelta(-delta) ?: 0f) }
+    Column(Modifier.fillMaxSize().nestedScroll(folding)) {
+        if (bio == Load.Failed) { Unreachable(retryBio); return@Column }
+        // ESPN has no page for them (a search result from a league it doesn't profile): nothing to retry
+        if (bio == Load.Missing) { EmptyState("person", "Nothing to Show"); return@Column }
+        Column(Modifier.scrollable(dragTop, androidx.compose.foundation.gestures.Orientation.Vertical)) {
+            PlayerHeader(vm, league, b, collapse) { scope.launch { collapse.settle(0f) } }
+            Tabs(listOf("Details", "Game Log", "Career", "News"), tab) { tab = it }
         }
-        // this season's headline numbers as tiles
-        if (b != null && b.season.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            b.season.take(4).forEach { (k, v) ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(ui.cs.surfaceContainerHighest).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Txt(v, 20f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
-                    Txt(k, 11f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
-                }
-            }
-        }
-        Tabs(listOf("Details", "Game Log", "Career", "News"), tab) { tab = it }
         TabContent(tab) { t -> when (t) {
             "Details" -> {
                 val (ov, retry) = rememberLoad("$league:$id:ov") { Espn.overview(league, id) }
                 // NFL: where they sit on the depth chart, any injury, and their fantasy numbers (Sleeper)
                 val (sleeper, _) = rememberLoad("$league:$id:sleeper") { if (league == League.NFL) com.jlees.misports.league.Sleeper.forPlayer(ctx, id) else null }
-                PageList {
+                PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) {
                     if (b != null && b.facts.isNotEmpty()) {
                         item(key = "h:about") { Heading("Player Info") }
                         item(key = "facts") { InfoGrid(b.facts) }
                     }
-                    (sleeper as? Load.Done)?.value?.let { x ->
-                        item(key = "x:h") { Heading(x.title) }
-                        items(x.lines, key = { "x:${it.first}" }) { (k, v) -> InfoRow(k, v) }
-                        item(key = "x:src") { Txt("From ${x.source}", 11f, ui.cs.onSurfaceVariant, ui.regular, Modifier.listInset().padding(start = 4.dp, top = 4.dp)) }
-                    }
+                    (sleeper as? Load.Done)?.value?.let { extra(it) }
                     loaded(ov, retry) { (table, _) ->
-                        if (table != null) item(key = "season") { StatTableView(table) }
+                        // the season table is a section of its own, headed as Player Info is (not with a table's small label)
+                        if (table != null) { item(key = "h:season") { Heading(table.title) }; item(key = "season") { StatTableView(StatTable("", table.labels, table.rows)) } }
                         else if (b?.facts.isNullOrEmpty()) item(key = "none") { EmptyState("bar_chart", "No Stats Yet") }
                     }
                 }
             }
             "Game Log" -> {
                 val (log, retry) = rememberLoad("$league:$id:log") { Espn.gameLog(league, id) }
-                PageList { loaded(log, retry) { t -> item(key = "log") { if (t == null) EmptyState("event", "No Games Yet") else StatTableView(t) } } }
+                PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) { loaded(log, retry) { t -> item(key = "log") { if (t == null) EmptyState("event", "No Games Yet") else StatTableView(t, onPlayer = { gameId, _ -> vm.open(Page.GamePage(league, gameId)) }) } } }
             }
             "Career" -> {
                 val (career, retry) = rememberLoad("$league:$id:career") { Espn.career(league, id) }
-                PageList {
+                PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) {
                     loaded(career, retry) { tables ->
                         if (tables.isEmpty()) item(key = "none") { EmptyState("bar_chart", "No Career Stats") }
                         itemsIndexed(tables, key = { i, _ -> "c:$i" }) { _, t -> StatTableView(t) }
@@ -93,7 +77,7 @@ fun PlayerPage(vm: SportsViewModel, league: League, id: String) {
             }
             else -> {
                 val (ov, retry) = rememberLoad("$league:$id:ov") { Espn.overview(league, id) }
-                PageList {
+                PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) {
                     loaded(ov, retry) { (_, news) ->
                         if (news.isEmpty()) item(key = "none") { EmptyState("newspaper", "No News") }
                         itemsIndexed(news, key = { i, _ -> "n:$i" }) { _, a -> ArticleRow(a) }
@@ -104,21 +88,107 @@ fun PlayerPage(vm: SportsViewModel, league: League, id: String) {
     }
 }
 
-/** Facts as tiles, three across (SofaScore's player info): the value large, what it is under it. */
+/**
+ * A player's profile, morphing into the slim bar as [state] folds (and back), each piece in a straight line with the
+ * finger: the photo shrinks to the bar's start, the name shrinks beside it, the pin and star move into the bar and
+ * stay; their team, position and this season's tiles fade out. Placed and scaled in layout, never recomposed per frame.
+ */
 @Composable
-private fun InfoGrid(facts: List<Pair<String, String>>) {
+private fun PlayerHeader(vm: SportsViewModel, league: League, b: PlayerBio?, state: Collapse, onOpen: () -> Unit) {
     val ui = LocalUi.current
-    Column(Modifier.listInset().fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        facts.chunked(3).forEach { row ->
+    val folded by remember { derivedStateOf { state.progress > 0.5f } }
+    androidx.compose.ui.layout.Layout(
+        content = {
+            // 0: the photo; 1: the name
+            Logo(b?.photo, b?.name ?: "", 96.dp, round = true)
+            Txt(b?.name ?: "", 20f, ui.cs.onSurface, ui.extrabold, maxLines = 3)
+            // 2: their team (tap: its page, while open) and position
+            Column {
+                if (b?.team != null) Row(Modifier.padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).then(if (!folded) Modifier.touchable { vm.open(Page.TeamPage(b.team)) } else Modifier),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Logo(b.team.logo, b.team.name, 18.dp)
+                    Txt(b.team.name, 13f, ui.cs.onSurface, ui.semibold, Modifier.padding(start = 6.dp), maxLines = 2)
+                }
+                Txt(b?.headline?.substringBeforeLast(" · ${b.team?.name}")?.ifEmpty { null } ?: "", 13f, ui.cs.onSurfaceVariant, ui.regular, Modifier.padding(top = 2.dp), maxLines = 1)
+            }
+            // 3: pin and follow (they stay, in the bar)
+            Row {
+                if (b != null) {
+                    val player = b.asPlayer()
+                    LaunchedEffect(player) { vm.follows.refreshDetails(player) } // a trade moves their games
+                    PinAllButton(vm, vm.follows.isPinned(player), player.name) { vm.togglePin(player) }
+                    FollowStar(vm.follows.isFollowed(player), player.name) { vm.toggleFollow(player) }
+                }
+            }
+            // 4: this season's headline numbers as tiles
+            Box { if (b != null && b.season.isNotEmpty()) InfoGrid(b.season.take(4), perRow = 4, valueSp = 20f, Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+            // 5: the bar's tap target (open it), only once it's the bar (before then it would take the profile's touches)
+            Box(if (folded) Modifier.touchable(onClick = onOpen) else Modifier)
+        },
+        modifier = Modifier.fillMaxWidth().clipToBounds(),
+    ) { m, c ->
+        val w = c.maxWidth
+        val start = 24.dp.roundToPx(); val end = 20.dp.roundToPx(); val bar = 60.dp.roundToPx()
+        val free = androidx.compose.ui.unit.Constraints()
+        val photo = m[0].measure(free)
+        val follow = m[3].measure(free)
+        val textX = start + photo.width + 16.dp.roundToPx()
+        val textW = (w - textX - end - follow.width - 8.dp.roundToPx()).coerceAtLeast(1)
+        val name = m[1].measure(androidx.compose.ui.unit.Constraints(maxWidth = textW))
+        val rest = m[2].measure(androidx.compose.ui.unit.Constraints(maxWidth = textW))
+        val tiles = m[4].measure(androidx.compose.ui.unit.Constraints(maxWidth = w))
+        val tap = m[5].measure(androidx.compose.ui.unit.Constraints.fixed(w, bar))
+
+        // open: the photo, the name over team and position beside it, pin and star at the end; the tiles under them
+        val top = 4.dp.roundToPx()
+        val rowH = maxOf(photo.height, name.height + rest.height)
+        val textY = top + (rowH - name.height - rest.height) / 2
+        val tilesY = top + rowH + 4.dp.roundToPx()
+        val openH = tilesY + tiles.height + 4.dp.roundToPx()
+        state.range = (openH - bar).coerceAtLeast(0).toFloat()
+        val p = state.progress
+        val h = (openH - state.offset.coerceIn(0f, state.range)).toInt()
+        fun mix(a: Float, b: Float) = a + (b - a) * p
+        fun fade(from: Float, to: Float) = ((p - from) / (to - from)).coerceIn(0f, 1f)
+
+        // the bar (measured from where it ends up, so every piece goes straight): photo, name, then pin and star
+        val photoK = 36.dp.toPx() / photo.height.coerceAtLeast(1)
+        val nameK = 0.8f
+        val photoX1 = 20.dp.toPx(); val nameX1 = photoX1 + 36.dp.toPx() + 12.dp.toPx()
+        val nameY1 = (bar - name.height * nameK) / 2f
+        layout(w, h) {
+            fun androidx.compose.ui.layout.Placeable.at(x0: Float, y0: Float, x1: Float, y1: Float, k: Float = 1f, alpha: Float = 1f) =
+                placeWithLayer(mix(x0, x1).toInt(), mix(y0, y1).toInt()) {
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                    scaleX = mix(1f, k); scaleY = scaleX
+                    this.alpha = alpha
+                }
+            photo.at(start.toFloat(), (top + (rowH - photo.height) / 2).toFloat(), photoX1, (bar - photo.height * photoK) / 2f, photoK)
+            name.at(textX.toFloat(), textY.toFloat(), nameX1, nameY1, nameK)
+            rest.at(textX.toFloat(), (textY + name.height).toFloat(), nameX1, nameY1 + name.height * nameK, nameK, alpha = 1f - fade(0f, 0.4f))
+            val followX = (w - end - follow.width).toFloat()
+            follow.at(followX, (top + (rowH - follow.height) / 2).toFloat(), followX, (bar - follow.height) / 2f)
+            tiles.placeWithLayer(0, tilesY) { alpha = 1f - fade(0f, 0.5f) }
+            tap.place(0, h - bar)
+        }
+    }
+}
+
+/** Facts as tiles, [perRow] across (SofaScore's player info, and the season's numbers): the value large, what it is under it. */
+@Composable
+private fun InfoGrid(facts: List<Pair<String, String>>, perRow: Int = 3, valueSp: Float = 15f, modifier: Modifier = Modifier.listInset()) {
+    val ui = LocalUi.current
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        facts.chunked(perRow).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { (k, v) ->
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(ui.cs.surfaceContainerHighest).padding(horizontal = 10.dp, vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Txt(v, 15f, ui.cs.onSurface, ui.bold, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Center)
+                        Txt(v, valueSp, ui.cs.onSurface, ui.extrabold, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Center)
                         Txt(k, 11f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(top = 2.dp), maxLines = 1)
                     }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

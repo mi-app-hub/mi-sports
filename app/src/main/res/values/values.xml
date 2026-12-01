@@ -1,13 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">mi. Sports</string>
-    <string name="widget_my_teams_desc">The games you follow, live, latest and next</string>
-    <string name="widget_team_desc">One team\'s live score or next game</string>
-    <string name="widget_league_desc">Today\'s games in one league</string>
+    <string name="widget_my_teams_desc">Every game you follow, past and to come</string>
+    <string name="widget_team_desc">One team\'s games, past and to come</string>
+    <string name="widget_player_desc">One player\'s games, past and to come</string>
+    <string name="widget_league_desc">One league\'s games this week</string>
     <string name="widget_standings_desc">One league\'s standings</string>
     <color name="black">#000000</color>
     <!-- every mi. app icon sits on this near-black -->
     <color name="icon_background">#0D0D0F</color>
+    <!-- Look & Feel › App Icon › Light: the same trophy on near-white, its cut-outs in that colour -->
+    <color name="icon_background_light">#F5F5F7</color>
 
     <style name="Theme.Mi" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/black</item>

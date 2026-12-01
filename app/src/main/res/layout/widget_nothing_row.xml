@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Today with no games, as the home timeline says it; on today's tint (WidgetTheme). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content">
+    <ImageView android:id="@+id/today_bg" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:visibility="gone" android:importantForAccessibility="no" />
+    <TextView android:id="@+id/nothing" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="4dp" android:paddingBottom="10dp"
+        android:text="No games today" android:maxLines="1" android:textColor="@color/widget_subtext" android:textSize="13sp" />
+</FrameLayout>

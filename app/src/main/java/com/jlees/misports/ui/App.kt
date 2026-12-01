@@ -31,6 +31,7 @@ import com.jlees.misports.pages.PagesView
 import com.jlees.misports.pages.pageTitle
 import com.jlees.misports.ui.common.*
 import com.jlees.misports.ui.settings.SettingsView
+import com.jlees.misports.launcher.applyAppIcon
 import kotlinx.coroutines.launch
 
 @Composable
@@ -56,6 +57,10 @@ fun App(vm: SportsViewModel, activity: Activity) = MiTheme(vm.settings, activity
         if (s.showStatusBar) ctl.show(WindowInsetsCompat.Type.statusBars()) else ctl.hide(WindowInsetsCompat.Type.statusBars())
         activity.requestedOrientation = if (s.rotateScreen) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
+
+    // the home-screen icon follows App Icon (at launch too, so a restored backup's choice takes effect; it also puts the
+    // Follow a Team shortcut under the entry that's on)
+    LaunchedEffect(s.appIcon) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { applyAppIcon(activity, s.appIcon) } } }
 
     // ---- sheets slide in from their side, as their buttons and the Pill's swipes sit: what you follow from the left,
     // Settings and opened pages (a game, a team) from the right, the calendar and the +'s page up from the bottom.
@@ -111,9 +116,9 @@ fun App(vm: SportsViewModel, activity: Activity) = MiTheme(vm.settings, activity
                         // a page further in: a back arrow and a smaller title, as Settings' sections have
                         vm.pages.size > 1 -> Row(Modifier.offset(x = (-16).dp), verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { vm.back() }) { Sym("arrow_back", 24f, ui.cs.onSurface, label = "Back") }
-                            Txt(vm.pages.last().let { pageTitle(vm, it) }, 22f, ui.cs.onSurface, ui.bold, Modifier.padding(start = 4.dp), maxLines = 1)
+                            Txt(vm.pages.last().let { pageTitle(vm, it) }, 22f, ui.cs.onSurface, ui.bold, Modifier.padding(start = 4.dp), maxLines = 2)
                         }
-                        else -> Txt(vm.pages.lastOrNull()?.let { pageTitle(vm, it) } ?: "", 28f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
+                        else -> Txt(vm.pages.lastOrNull()?.let { pageTitle(vm, it) } ?: "", 28f, ui.cs.onSurface, ui.extrabold, maxLines = 2)
                     }
                 },
             ) {
