@@ -24,7 +24,7 @@ Live scores for the teams, players and leagues you follow, and nothing else.
 
 mi. Sports shows you your games and nothing else. Follow teams, players or whole leagues, and they come together on one timeline: today first, on its own card, past results above, games to come below, with whatever's on now standing out. Everything happens from one bar at the bottom of the screen.
 
-• 52 leagues: the NFL, NBA, MLB, NHL and WNBA, college sports, the Premier League and sixteen more soccer competitions, rugby, Formula 1, IndyCar, NASCAR, golf, tennis and UFC.
+• 60 leagues: the NFL, NBA, MLB, NHL and WNBA, minor league, winter and independent baseball, college sports, the Premier League and sixteen more soccer competitions, rugby, Formula 1, IndyCar, NASCAR, golf, tennis and UFC.
 • Live games with the latest plays, the football field or baseball diamond, every shot on a basketball court, hockey rink or soccer pitch, and the score by period.
 • Box scores, team stats in the teams' colours, odds and win chance.
 • A calendar marking every day you have games.
