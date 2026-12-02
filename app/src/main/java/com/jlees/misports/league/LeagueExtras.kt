@@ -16,6 +16,8 @@ object LeagueExtras {
     fun forGame(g: Game): Extra? = runCatching {
         when (g.league) {
             League.MLB -> if (g.state == GameState.LIVE) mlbAtBat(g) else null
+            // the minor leagues' games are the Stats API's own: their id is the game's
+            League.AAA, League.AA, League.HIGH_A, League.SINGLE_A -> if (g.state == GameState.LIVE) atBat(g.id) else null
             League.NHL -> if (g.state != GameState.PRE) nhlStars(g) else null
             // a race that's over: its full classification (every era); a session on now, or a practice or qualifying, from OpenF1
             League.F1 -> if (g.state == GameState.FINAL && g.title?.contains("Race") != false) Jolpica.raceResult(g) ?: f1Order(g) else f1Order(g)
@@ -31,6 +33,11 @@ object LeagueExtras {
         val pk = sched["dates"][0]["games"].list.firstOrNull { m ->
             m["teams"]["home"]["team"]["name"].str == g.home?.name && m["teams"]["away"]["team"]["name"].str == g.away?.name
         }?.get("gamePk").str ?: return null
+        return atBat(pk)
+    }
+
+    /** The at-bat in the Stats API's game [pk]: batter, pitcher, count, who's on, and the pitches so far. */
+    private fun atBat(pk: String): Extra? {
         val feed = parseJson(Http.get("https://statsapi.mlb.com/api/v1.1/game/$pk/feed/live"))
         val play = feed["liveData"]["plays"]["currentPlay"] ?: return null
         val c = play["count"]

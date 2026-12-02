@@ -28,6 +28,8 @@ sealed interface Page {
     data class LeaguePage(val league: League) : Page
     data class TeamPage(val team: Team) : Page
     data class PlayerPage(val league: League, val id: String, val name: String) : Page
+    /** A tournament: its bracket, who's in it, its games. */
+    data class TournamentPage(val ref: com.jlees.misports.catalog.TournamentRef) : Page
     /** [seed]: the game as the list that opened it had it (shown at once, and all there is for some events). */
     data class GamePage(val league: League, val id: String, val seed: Game? = null) : Page
 }

@@ -112,9 +112,9 @@ fun HomeScreen(vm: SportsViewModel, statusDp: Float, navDp: Float, imeDp: () -> 
                     if (vm.query.isNotBlank()) SearchList(vm, navDp)
                     else Timeline(vm, rows, list, navDp)
                     // a month on its way at either end: a thin bar at the top
-                    if (vm.loadingMonths.isNotEmpty() && rows.size > 2) androidx.compose.material3.LinearProgressIndicator(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(2.dp).align(Alignment.TopCenter),
-                    )
+                    // a month on its way at either end, or a search still being answered: a thin bar at the top
+                    if ((vm.loadingMonths.isNotEmpty() && rows.size > 2) || (vm.query.isNotBlank() && vm.searching))
+                        com.jlees.misports.pages.LoadingBar(Modifier.align(Alignment.TopCenter))
                 }
             }
         }
@@ -272,13 +272,27 @@ private fun SearchList(vm: SportsViewModel, navDp: Float) {
     val follows = vm.follows.all
     // worked out when the search or the scores change, not on every redraw
     val games by remember { derivedStateOf { val now = System.currentTimeMillis(); vm.timeline().sortedBy { kotlin.math.abs(it.start - now) } } }
+    val sections by remember { derivedStateOf { com.jlees.misports.catalog.Catalog.sections(vm.found, vm.searchPlaces) } }
+    val opened = remember(vm.query) { mutableStateListOf<Int>() }
     LazyColumn(
         Modifier.fillMaxSize().dismissKeyboardOnTap(),
         contentPadding = PaddingValues(start = listSides(), end = listSides(), top = 8.dp, bottom = (navDp + 120).dp),
         verticalArrangement = Arrangement.spacedBy(listGap().dp),
     ) {
-        if (vm.found.isNotEmpty()) item(key = "found-h") { GroupHeader("Teams & Players") }
-        items(vm.found, key = { "found:${it.key}" }) { f -> com.jlees.misports.pages.FoundRow(vm, f) }
+        // still being answered, with nothing found yet: the placeholder rows, not a blank page
+        if (vm.searching && vm.found.isEmpty() && games.isEmpty()) item(key = "searching") { SkeletonRows(4) }
+        if (vm.found.isNotEmpty()) item(key = "found-h") {
+            // what's in it: tournaments too, when any are
+            GroupHeader(if (vm.found.any { it is Found.TournamentHit }) "Tournaments, Teams & Players" else "Teams & Players")
+        }
+        // tournaments, teams, then players: what most searches want (a competition's latest two seasons; the first teams
+        // and players), each kind's rest behind its Show More
+        sections.forEachIndexed { i, (main, rest) ->
+            items(main + if (i in opened) rest else emptyList(), key = { "found:${it.key}" }) { f -> com.jlees.misports.pages.FoundRow(vm, f) }
+            // (teams and players: also more from the sources, asked for only now)
+            val fetchMore = i > 0 && vm.searchHasMore
+            if ((rest.isNotEmpty() || fetchMore) && i !in opened) item(key = "more:$i") { com.jlees.misports.pages.ShowMore { opened += i; if (fetchMore) vm.searchMore() } }
+        }
         if (games.isNotEmpty()) item(key = "games-h") { GroupHeader("Games") }
         items(games, key = { "g:${it.key}" }) { g -> GameCard(g, vm.settings.showOdds, follows, featured = g.state == GameState.LIVE) { vm.open(Page.GamePage(g.league, g.id, g)) } }
         if (games.isEmpty() && vm.found.isEmpty()) item(key = "none") { EmptyState("search", "No Matches") }

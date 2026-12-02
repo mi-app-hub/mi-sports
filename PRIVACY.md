@@ -18,7 +18,7 @@ No account, no cookies, no device identifiers.
 - **ESPN** (site.api.espn.com, site.web.api.espn.com, a.espncdn.com): scores, odds, standings, teams, rosters,
   players, news and search, and team logos and player photos. What you type in search is sent to ESPN to find teams
   and players.
-- **MLB Stats API** (statsapi.mlb.com): the current at-bat when you open a baseball game that's on.
+- **MLB Stats API** (statsapi.mlb.com): minor league, winter, independent and international baseball (scores, schedules, teams, standings, rosters, players and their stats), and the current at-bat when you open a baseball game that's on.
 - **NHL** (api-web.nhle.com): the three stars and shots when you open a hockey game.
 - **OpenF1** (api.openf1.org): the running order when you open a Formula 1 session that's on, or a practice or
   qualifying result.
@@ -31,7 +31,7 @@ No account, no cookies, no device identifiers.
 
 While mi. Sports is closed it checks the games you follow only when something needs it: about every 15 minutes with
 an alert turned on, hourly for widgets on your home screen, and about once a minute while a game they show is on
-(every 5 minutes with the screen off; Settings › Alerts › Background Updates, optionally on Wi-Fi only). A pinned game's live notification checks about once a minute, only while that game is on or about to start.
+(every 5 minutes with the screen off; Settings › Downloads › Background Updates, optionally on Wi-Fi only). A pinned game's live notification checks about once a minute, only while that game is on or about to start.
 
 ## Permissions
 

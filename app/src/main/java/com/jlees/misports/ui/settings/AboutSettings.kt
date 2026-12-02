@@ -9,9 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.background
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import com.jlees.misports.BuildConfig
 import com.jlees.misports.SportsViewModel
 import com.jlees.misports.Sheet
@@ -83,7 +80,7 @@ private fun SourcesItem() {
     ExpandItem("public", "Data Sources", "Where scores, odds and stats come from", null) { _ ->
         listOf(
             "ESPN" to "Scores, odds, standings, teams, players and news, from ESPN's public site data. Not affiliated with or endorsed by ESPN.",
-            "MLB Stats API" to "Live at-bats in baseball games. © MLB Advanced Media; for personal, non-commercial use.",
+            "MLB Stats API" to "Minor league, winter, independent and international baseball, and live at-bats in baseball games. © MLB Advanced Media; for personal, non-commercial use.",
             "NHL API" to "Three stars and shots in hockey games, from the NHL's public data.",
             "OpenF1" to "Live race order in Formula 1, from openf1.org (CC BY-NC-SA 4.0). Not affiliated with Formula 1.",
             "Jolpica" to "Formula 1 standings, winners and race results since 1950, from api.jolpi.ca (the Ergast API's successor).",

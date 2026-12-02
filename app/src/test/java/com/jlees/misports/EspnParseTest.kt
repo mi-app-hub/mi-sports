@@ -266,4 +266,13 @@ class EspnParseTest {
         val log = """{"events":{"items":[${ref("188-2026", 1)},${ref("188-2026", 2)},${ref("172-2026", 3)}]}}"""
         assertEquals(listOf("188-2026", "172-2026"), parseEventLog(log))
     }
+
+    @Test fun aTennisPlayerShowsTheirPhotoWithTheirFlagBehindIt() {
+        val sb = """{"events":[{"id":"e","name":"Wimbledon","competitions":[{"id":"m1","date":"2026-07-12T13:00Z","status":{"type":{"state":"post"}},
+            "competitors":[{"id":"3623","type":"athlete","athlete":{"displayName":"Jannik Sinner","flag":{"href":"https://a.espncdn.com/flags/ita.png"}}},
+                           {"id":"2874","type":"athlete","athlete":{"displayName":"Alexander Zverev"}}]}]}]}"""
+        val g = parseScoreboard(sb, League.ATP).single()
+        assertEquals("https://a.espncdn.com/i/headshots/tennis/players/full/3623.png\nhttps://a.espncdn.com/flags/ita.png", g.sides[0].logo)
+        assertEquals("https://a.espncdn.com/i/headshots/tennis/players/full/2874.png", g.sides[1].logo) // no flag: the photo alone
+    }
 }

@@ -21,7 +21,9 @@
 </p>
 
 **mi. Sports** is a scores app that shows you your games and nothing else. Follow teams, players or whole leagues
-(52 leagues: the NFL, NBA, MLB, NHL, WNBA and more; college football, basketball, baseball, hockey, volleyball and field
+(60 leagues: the NFL, NBA, MLB, NHL, WNBA and more; minor league baseball from Triple-A to Rookie Ball, the winter,
+independent and international leagues; college football,
+basketball, baseball, hockey, volleyball and field
 hockey; the Premier League and sixteen more soccer competitions; rugby, the AFL and lacrosse; Formula 1, IndyCar and
 NASCAR; four golf tours; tennis, UFC and Bellator), and they come together on one timeline: today first,
 past results above, games to come below, with whatever's on now standing out. A calendar marks every day you have
@@ -44,6 +46,9 @@ notifications to follow it live, and put what you follow on your home screen.
   logos, a player's info at a glance, their game log and career, and an NFL player's fantasy points.
 - **More than ESPN where it counts**: a baseball game's at-bat, a hockey game's three stars, Formula 1's live running
   order, standings and every race result since 1950.
+- **Tournaments**: every tennis event, golf tournament, race and fight card, every postseason (the NFL playoffs and
+  Super Bowl, March Madness, the College Football Playoff and bowls, the NBA, NHL and MLB playoffs) and every cup, with
+  its bracket and seeds, who's in it and its games. Search for one by name ("Wimbledon", "Super Bowl").
 - **Odds**: the line and total under games to come, the moneylines on the game's page. One switch hides them all.
 - **Pin a game**: an ongoing notification with the live score, gone at full time (or pinned ahead, it comes up at the
   start). Optional alerts for big moments, games starting and final scores.

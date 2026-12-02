@@ -28,11 +28,11 @@ fun SettingsView(vm: SportsViewModel) {
     val list = rememberLazyListState()
     LaunchedEffect(search) { list.scrollToItem(0) }
 
-    val groups = listOf(scoresSection(vm), alertsSection(vm), lookAndFeelSection(vm), gesturesSection(vm), backupSection(vm), aboutSection(vm))
+    val groups = listOf(scoresSection(vm), alertsSection(vm), downloadsSection(vm), lookAndFeelSection(vm), gesturesSection(vm), backupSection(vm), aboutSection(vm))
     // the main page's headings, each over its own block of sections (by id): a new section is added to one here. The
     // family's order (mi-brand §4a): the app's own heading first, then Appearance, Navigation, Saved, General
     val headings = listOf(
-        "Sports" to listOf("scores", "alerts"),
+        "Sports" to listOf("scores", "alerts", "downloads"),
         "Appearance" to listOf("look"),
         "Navigation" to listOf("gestures"),
         "General" to listOf("data", "about"),

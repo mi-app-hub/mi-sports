@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,8 +130,9 @@ private fun FieldBody(g: Game, live: Boolean) {
 @Composable
 fun SkeletonRows(count: Int = 5) {
     val ui = LocalUi.current
-    val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
-    Column(Modifier.fillMaxWidth().graphicsLayer { alpha = pulse }) {
+    // (still, half-way, with animations off: no loop of our own then)
+    val pulse = if (animationsOff()) null else rememberInfiniteTransition(label = "skeleton").animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
+    Column(Modifier.fillMaxWidth().graphicsLayer { alpha = pulse?.value ?: 0.5f }) {
         repeat(count) {
             Row(Modifier.fillMaxWidth().listRow().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(ui.cs.surfaceContainerHighest))

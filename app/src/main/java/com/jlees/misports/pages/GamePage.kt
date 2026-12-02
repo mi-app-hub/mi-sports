@@ -9,32 +9,22 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.jlees.misports.Page
 import com.jlees.misports.SportsViewModel
-import com.jlees.misports.home.GroupHeader
 import com.jlees.misports.league.Extra
 import com.jlees.misports.league.LeagueExtras
-import com.jlees.misports.live.rememberAlertAsk
 import com.jlees.misports.sports.*
 import com.jlees.misports.ui.common.*
-import java.time.ZoneId
 
 @Composable
 fun GamePage(vm: SportsViewModel, league: League, id: String, seed: Game? = null) {
@@ -52,8 +42,8 @@ fun GamePage(vm: SportsViewModel, league: League, id: String, seed: Game? = null
     }
     // a team game's full page; for golf, racing, tennis and MMA the game itself, from what's on in its league now
     val loader = rememberLoad("$league:$id:game", every = ::every) {
-        if (league.kind == Kind.TEAMS) Espn.summary(league, id)
-        else Espn.scoreboardNow(league).firstOrNull { it.id == id }?.let { GameDetail(it) }
+        if (league.kind == Kind.TEAMS) com.jlees.misports.catalog.Catalog.summary(league, id)
+        else com.jlees.misports.catalog.Catalog.scoreboardNow(league).firstOrNull { it.id == id }?.let { GameDetail(it) }
     }
     val (detail, retry) = loader
     val d = (detail as? Load.Done)?.value
@@ -85,6 +75,8 @@ fun GamePage(vm: SportsViewModel, league: League, id: String, seed: Game? = null
     val tab = picked.takeIf { it in tabs } ?: tabs.first()
     // the box score shows one side at a time (away first), picked above it
     var boxSide by rememberSaveable(id) { mutableIntStateOf(0) }
+    // a long game's plays: the latest 300, the rest behind Show More
+    var allPlays by rememberSaveable(id) { mutableStateOf(false) }
     // scrolling the stats up folds the big score into a slim bar under the finger, and back at the top it opens again
     val collapse = androidx.compose.runtime.saveable.rememberSaveable(saver = Collapse.Saver) { Collapse() }
     val scope = rememberCoroutineScope()
@@ -149,7 +141,8 @@ fun GamePage(vm: SportsViewModel, league: League, id: String, seed: Game? = null
                     "Plays" -> loaded(detail, retry) { _ ->
                         val plays = boxes?.plays.orEmpty()
                         if (plays.isEmpty()) item(key = "none") { EmptyState("list", "No Plays Yet") }
-                        items(plays.take(300), key = { p -> "p:${p.id}" }) { p -> PlayRow(p, g) }
+                        items(if (allPlays) plays else plays.take(300), key = { p -> "p:${p.id}" }) { p -> PlayRow(p, g) }
+                        if (!allPlays && plays.size > 300) item(key = "more") { ShowMore { allPlays = true } }
                     }
                     "Team Stats" -> loaded(detail, retry) { _ ->
                         val stats = boxes?.teamStats.orEmpty()
@@ -209,6 +202,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summary(vm: SportsVie
         // its own keys: the list mustn't hold on to these rows' place when the full page arrives and pushes them down
         item(key = "fi:h") { Heading("Info") }
         item(key = "fi:league") { InfoRow("League", g.league.title) { vm.open(Page.LeaguePage(g.league)) } }
+        item(key = "fi:tournament") { TournamentRow(vm, g) }
         items(lines, key = { "fi:${it.first}" }) { (k, v) -> InfoRow(k, v) }
         return
     }
@@ -239,6 +233,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.summary(vm: SportsVie
     // where it's played, and the league it's in (open: its page)
     item(key = "i:h") { Heading("Info") }
     item(key = "i:league") { InfoRow("League", g.league.title) { vm.open(Page.LeaguePage(g.league)) } }
+    item(key = "i:tournament") { TournamentRow(vm, g) }
     run {
         items(d.info, key = { "i:$it" }) { line ->
             val ui = LocalUi.current

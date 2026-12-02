@@ -27,7 +27,7 @@ fun PlayerPage(vm: SportsViewModel, league: League, id: String) {
     val ui = LocalUi.current
     var tab by rememberSaveable(id) { mutableStateOf("Details") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val (bio, retryBio) = rememberLoad("$league:$id:bio") { Espn.athlete(league, id) ?: error("no player") }
+    val (bio, retryBio) = rememberLoad("$league:$id:bio") { com.jlees.misports.catalog.Catalog.athlete(league, id) ?: error("no player") }
     val b = (bio as? Load.Done)?.value
     // scrolling folds the big profile into a slim bar (photo, name, pin and star), as a game's score does
     val collapse = androidx.compose.runtime.saveable.rememberSaveable(saver = Collapse.Saver) { Collapse() }
@@ -43,11 +43,12 @@ fun PlayerPage(vm: SportsViewModel, league: League, id: String) {
         if (bio == Load.Missing) { EmptyState("person", "Nothing to Show"); return@Column }
         Column(Modifier.scrollable(dragTop, androidx.compose.foundation.gestures.Orientation.Vertical)) {
             PlayerHeader(vm, league, b, collapse) { scope.launch { collapse.settle(0f) } }
-            Tabs(listOf("Details", "Game Log", "Career", "News"), tab) { tab = it }
+            // no news for the minor leagues: MLB's Stats API has none, and ESPN doesn't cover them
+            Tabs(listOfNotNull("Details", "Game Log", "Career", "News".takeIf { league.mlbSportId == null }), tab) { tab = it }
         }
         TabContent(tab) { t -> when (t) {
             "Details" -> {
-                val (ov, retry) = rememberLoad("$league:$id:ov") { Espn.overview(league, id) }
+                val (ov, retry) = rememberLoad("$league:$id:ov") { com.jlees.misports.catalog.Catalog.overview(league, id) }
                 // NFL: where they sit on the depth chart, any injury, and their fantasy numbers (Sleeper)
                 val (sleeper, _) = rememberLoad("$league:$id:sleeper") { if (league == League.NFL) com.jlees.misports.league.Sleeper.forPlayer(ctx, id) else null }
                 PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) {
@@ -65,28 +66,36 @@ fun PlayerPage(vm: SportsViewModel, league: League, id: String) {
             }
             // tennis: their matches, as the scores show them (ESPN keeps no game log for a tennis player)
             "Game Log" -> if (league.sport == "tennis") {
-                val (matches, retry) = rememberLoad("$league:$id:matches") { Espn.tennisMatches(league, id) }
+                // their last five tournaments' matches, five more at each Show More (kept showing while they come)
+                var tournaments by rememberSaveable(id) { mutableIntStateOf(5) }
+                val load = rememberLoad("$league:$id:matches") { com.jlees.misports.catalog.Catalog.playerMatches(league, id, tournaments) }
                 PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) {
-                    loaded(matches, retry) { gs ->
+                    loaded(load.state, load.retry) { m ->
+                        val gs = m?.games.orEmpty()
                         if (gs.isEmpty()) item(key = "none") { EmptyState("event", "No Matches Yet") }
                         items(gs, key = { it.key }) { g -> com.jlees.misports.home.GameCard(g, vm.settings.showOdds, vm.follows.all) { vm.open(Page.GamePage(league, g.id, g)) } }
+                        // their log names more tournaments than these
+                        if (m?.more == true) item(key = "more") { ShowMore(busy = load.refreshing) { tournaments += 5; load.refresh() } }
                     }
                 }
             } else {
-                val (log, retry) = rememberLoad("$league:$id:log") { Espn.gameLog(league, id) }
+                val (log, retry) = rememberLoad("$league:$id:log") { com.jlees.misports.catalog.Catalog.gameLog(league, id) }
                 PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) { loaded(log, retry) { t -> item(key = "log") { if (t == null) EmptyState("event", "No Games Yet") else StatTableView(t, onPlayer = { gameId, _ -> vm.open(Page.GamePage(league, gameId)) }) } } }
             }
             "Career" -> {
-                val (career, retry) = rememberLoad("$league:$id:career") { Espn.career(league, id) }
+                // the latest seasons; where each is its own ask (tennis), the older ones at Show More, ten at a time
+                var seasons by rememberSaveable(id) { mutableIntStateOf(5) }
+                val load = rememberLoad("$league:$id:career") { com.jlees.misports.catalog.Catalog.career(league, id, seasons) }
                 PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) {
-                    loaded(career, retry) { tables ->
+                    loaded(load.state, load.retry) { tables ->
                         if (tables.isEmpty()) item(key = "none") { EmptyState("bar_chart", "No Career Stats") }
                         itemsIndexed(tables, key = { i, _ -> "c:$i" }) { _, t -> StatTableView(t) }
+                        if (tables.any { it.more }) item(key = "more") { ShowMore(busy = load.refreshing) { seasons += 10; load.refresh() } }
                     }
                 }
             }
             else -> {
-                val (ov, retry) = rememberLoad("$league:$id:ov") { Espn.overview(league, id) }
+                val (ov, retry) = rememberLoad("$league:$id:ov") { com.jlees.misports.catalog.Catalog.overview(league, id) }
                 PageList(lists.getOrPut(t) { androidx.compose.foundation.lazy.LazyListState() }) {
                     loaded(ov, retry) { (_, news) ->
                         if (news.isEmpty()) item(key = "none") { EmptyState("newspaper", "No News") }

@@ -78,7 +78,7 @@ fun ConnectedChoice(options: List<Pair<String, String>>, value: String, modifier
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
             ) {
                 // a long choice pans where that's on, else ends in "…"
-                val pan = LocalPan.current
+                val pan = panning()
                 Text(label, if (pan) Modifier.panIfLong() else Modifier, maxLines = 1, softWrap = !pan,
                     overflow = if (pan) androidx.compose.ui.text.style.TextOverflow.Clip else androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
             }

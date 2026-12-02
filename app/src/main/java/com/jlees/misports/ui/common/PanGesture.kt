@@ -4,6 +4,7 @@ package com.jlees.misports.ui.common
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -14,7 +15,9 @@ import kotlin.math.abs
 
 /**
  * PanResponder-like gesture: claims after [slop] dp of movement in any direction (Initial pass so it wins over
- * the text field), reports cumulative dx/dy in dp and release velocity in dp/ms.
+ * the text field), reports cumulative dx/dy in dp and release velocity in dp/ms. The callbacks are always the latest
+ * passed: the gesture reader lives across recompositions (restarting it would drop a drag under way), and one that
+ * kept its first callbacks would act on whatever they captured then (the walkthrough's swipes, stuck on its first step).
  */
 fun Modifier.panGesture(
     enabled: Boolean,
@@ -24,7 +27,18 @@ fun Modifier.panGesture(
     onMove: (Float, Float) -> Unit,
     onRelease: (Float, Float, Float, Float) -> Unit,
     onTap: (() -> Unit)? = null,
-): Modifier = if (!enabled) this else pointerInput(enabled, claimImmediately) {
+): Modifier = if (!enabled) this else composed {
+    val start by androidx.compose.runtime.rememberUpdatedState(onStart)
+    val move by androidx.compose.runtime.rememberUpdatedState(onMove)
+    val release by androidx.compose.runtime.rememberUpdatedState(onRelease)
+    val tap by androidx.compose.runtime.rememberUpdatedState(onTap)
+    pointerInput(enabled, claimImmediately) { pan(slopDp, claimImmediately, { start() }, { x, y -> move(x, y) }, { x, y, vx, vy -> release(x, y, vx, vy) }, { tap }) }
+}
+
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.pan(
+    slopDp: Float?, claimImmediately: Boolean, onStart: () -> Unit, onMove: (Float, Float) -> Unit,
+    onRelease: (Float, Float, Float, Float) -> Unit, tapNow: () -> (() -> Unit)?,
+) {
     val dens = density
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -52,7 +66,7 @@ fun Modifier.panGesture(
                         val v = tracker.calculateVelocity()
                         released = true
                         onRelease(total.x / dens, total.y / dens, v.x / dens / 1000f, v.y / dens / 1000f)
-                    } else if (onTap != null) onTap()
+                    } else tapNow()?.invoke()
                     break
                 }
                 val slop = slopDp?.let { it * dens } ?: viewConfiguration.touchSlop

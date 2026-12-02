@@ -10,8 +10,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -25,7 +23,6 @@ import com.jlees.misports.home.GroupHeader
 import com.jlees.misports.sports.*
 import com.jlees.misports.ui.common.*
 import java.time.LocalDate
-import java.time.ZoneId
 
 /**
  * A league: follow it (every game on your scores and calendar), or browse it without following: today's scores, its
@@ -48,12 +45,12 @@ fun LeaguePage(vm: SportsViewModel, league: League) {
             league.hasTeams -> listOf("Scores", "Teams", "Standings")
             league == League.F1 -> listOf("Scores", "Drivers", "Constructors", "Winners") // Jolpica's
             else -> listOf("Scores")
-        }
+        } + listOfNotNull("Tournaments".takeIf { com.jlees.misports.catalog.Catalog.hasTournaments(league) })
         if (tabs.size > 1) Tabs(tabs, tab) { tab = it }
         TabContent(tab) { t ->
             when (t) {
                 "Teams" -> {
-                    val (teams, retry) = rememberLoad("$league:teams") { Espn.teams(league) }
+                    val (teams, retry) = rememberLoad("$league:teams") { com.jlees.misports.catalog.Catalog.teams(league) }
                     PageList {
                         loaded(teams, retry) { list ->
                             // a league whose teams ESPN doesn't list (college field hockey): its games still open each team
@@ -62,8 +59,9 @@ fun LeaguePage(vm: SportsViewModel, league: League) {
                         }
                     }
                 }
+                "Tournaments" -> LeagueTournaments(vm, league)
                 "Standings" -> {
-                    val (st, retry) = rememberLoad("$league:standings") { Espn.standings(league) }
+                    val (st, retry) = rememberLoad("$league:standings") { com.jlees.misports.catalog.Catalog.standings(league) }
                     PageList { loaded(st, retry) { groups -> standings(vm, groups, null) } }
                 }
                 "Drivers", "Constructors", "Winners" -> {
@@ -77,7 +75,7 @@ fun LeaguePage(vm: SportsViewModel, league: League) {
                 }
                 else -> {
                     // today's games for a league with teams; what's on now for golf, racing, tennis and MMA (their events span days)
-                    val (now, retry) = rememberLoad("$league:now", every = { 60 }) { if (league.hasTeams) Espn.scoreboard(league, java.time.LocalDate.now()) else Espn.scoreboardNow(league) }
+                    val (now, retry) = rememberLoad("$league:now", every = { 60 }) { if (league.hasTeams) com.jlees.misports.catalog.Catalog.scoreboard(league, java.time.LocalDate.now()) else com.jlees.misports.catalog.Catalog.scoreboardNow(league) }
                     PageList {
                         loaded(now, retry) { games ->
                             if (games.isEmpty()) item(key = "none") { EmptyState(league.icon, if (league.hasTeams) "No Games Today" else "Nothing On Right Now") }
@@ -111,7 +109,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
     val ui = LocalUi.current
     var tab by rememberSaveable(team.key) { mutableStateOf("Details") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val (info, _) = rememberLoad("${team.key}:info") { Espn.team(team.league, team.id) }
+    val (info, _) = rememberLoad("${team.key}:info") { com.jlees.misports.catalog.Catalog.team(team.league, team.id) }
     // a fresher name or logo for a followed team
     LaunchedEffect(info) { (info as? Load.Done)?.value?.team?.let { vm.follows.refreshDetails(it) } }
     val ti = (info as? Load.Done)?.value
@@ -122,10 +120,10 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
             Txt(listOfNotNull(ti?.record, ti?.standing).joinToString(" · ").ifEmpty { team.league.title }, 13f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 2, lineHeight = 18f)
         }
         // SofaScore's order: an overview first, then matches, squad, standings, stats, news (and the NFL's depth chart)
-        Tabs(listOfNotNull("Details", "Games", "Roster", "Depth Chart".takeIf { team.league == League.NFL }, "Standings", "Stats", "News"), tab) { tab = it }
+        Tabs(listOfNotNull("Details", "Games", "Roster", "Depth Chart".takeIf { team.league == League.NFL }, "Standings", "Stats", "News".takeIf { team.league.mlbSportId == null }), tab) { tab = it }
         TabContent(tab) { t -> when (t) {
             "Details" -> {
-                val (sched, retry) = rememberLoad("${team.key}:schedule") { Espn.schedule(team.league, team.id) }
+                val (sched, retry) = rememberLoad("${team.key}:schedule") { com.jlees.misports.catalog.Catalog.schedule(team.league, team.id) }
                 PageList {
                     loaded(sched, retry) { games ->
                         // the next game; when it's on, the scores' live copy (the schedule's has no score)
@@ -149,7 +147,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
             }
             "Depth Chart" -> {
                 // Sleeper's depth chart, lined up with ESPN's roster by player id
-                val (chart, retry) = rememberLoad("${team.key}:depth") { com.jlees.misports.league.depthChart(Espn.roster(team.league, team.id), com.jlees.misports.league.Sleeper.players(ctx)) }
+                val (chart, retry) = rememberLoad("${team.key}:depth") { com.jlees.misports.league.depthChart(com.jlees.misports.catalog.Catalog.roster(team.league, team.id), com.jlees.misports.league.Sleeper.players(ctx)) }
                 PageList {
                     loaded(chart, retry) { groups ->
                         if (groups.isEmpty()) item(key = "none") { EmptyState("groups", "No Depth Chart") }
@@ -164,7 +162,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             "Games" -> {
-                val (sched, retry) = rememberLoad("${team.key}:schedule") { Espn.schedule(team.league, team.id) }
+                val (sched, retry) = rememberLoad("${team.key}:schedule") { com.jlees.misports.catalog.Catalog.schedule(team.league, team.id) }
                 PageList {
                     loaded(sched, retry) { games ->
                         val upcoming = games.filter { it.state != GameState.FINAL }
@@ -178,7 +176,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             "Roster" -> {
-                val (roster, retry) = rememberLoad("${team.key}:roster") { Espn.roster(team.league, team.id) to runCatching { Espn.injuries(team.league, team.id) }.getOrDefault(emptyList()) }
+                val (roster, retry) = rememberLoad("${team.key}:roster") { com.jlees.misports.catalog.Catalog.roster(team.league, team.id) to runCatching { com.jlees.misports.catalog.Catalog.injuries(team.league, team.id) }.getOrDefault(emptyList()) }
                 PageList {
                     loaded(roster, retry) { (groups, injuries) ->
                         if (injuries.isNotEmpty()) {
@@ -196,7 +194,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             "Standings" -> {
-                val (st, retry) = rememberLoad("${team.league}:standings") { Espn.standings(team.league) }
+                val (st, retry) = rememberLoad("${team.league}:standings") { com.jlees.misports.catalog.Catalog.standings(team.league) }
                 PageList {
                     loaded(st, retry) { groups ->
                         // the table with this team in it first
@@ -206,7 +204,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             "Stats" -> {
-                val (stats, retry) = rememberLoad("${team.key}:stats") { Espn.teamStats(team.league, team.id) }
+                val (stats, retry) = rememberLoad("${team.key}:stats") { com.jlees.misports.catalog.Catalog.teamStats(team.league, team.id) }
                 PageList {
                     loaded(stats, retry) { list ->
                         if (list.isEmpty()) item(key = "none") { EmptyState("bar_chart", "No Stats Yet") }
@@ -215,7 +213,7 @@ fun TeamPage(vm: SportsViewModel, team: Team) {
                 }
             }
             else -> {
-                val (news, retry) = rememberLoad("${team.key}:news") { Espn.teamNews(team.league, team.id) }
+                val (news, retry) = rememberLoad("${team.key}:news") { com.jlees.misports.catalog.Catalog.teamNews(team.league, team.id) }
                 PageList {
                     loaded(news, retry) { list ->
                         if (list.isEmpty()) item(key = "none") { EmptyState("newspaper", "No News") }

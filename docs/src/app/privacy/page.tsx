@@ -51,7 +51,7 @@ export default function Privacy() {
             </p>
             <ul className="list-disc pl-6 space-y-2">
               <li><strong>ESPN</strong> (site.api.espn.com, site.web.api.espn.com, a.espncdn.com): scores, odds, standings, teams, rosters, players, news and search, and team logos and player photos. What you type in search is sent to ESPN to find teams and players.</li>
-              <li><strong>MLB Stats API</strong> (statsapi.mlb.com): the current at-bat when you open a baseball game that&apos;s on.</li>
+              <li><strong>MLB Stats API</strong> (statsapi.mlb.com): minor league, winter, independent and international baseball (scores, schedules, teams, standings, rosters, players and their stats), and the current at-bat when you open a baseball game that&apos;s on.</li>
               <li><strong>NHL</strong> (api-web.nhle.com): the three stars and shots when you open a hockey game.</li>
               <li><strong>OpenF1</strong> (api.openf1.org): the running order when you open a Formula 1 session that&apos;s on, or a practice or qualifying result.</li>
               <li><strong>Jolpica</strong> (api.jolpi.ca): Formula 1 standings, the season&apos;s winners, and a finished race&apos;s result, when you open them.</li>
@@ -61,7 +61,7 @@ export default function Privacy() {
             <p>
               While mi. Sports is closed it checks the games you follow only when something needs it: about every 15
               minutes with an alert turned on, hourly for widgets on your home screen, and about once a minute while a game
-              they show is on (every 5 minutes with the screen off; Settings → Alerts → Background Updates, optionally on Wi-Fi only). A pinned game&apos;s live notification checks about once a minute, only
+              they show is on (every 5 minutes with the screen off; Settings → Downloads → Background Updates, optionally on Wi-Fi only). A pinned game&apos;s live notification checks about once a minute, only
               while that game is on or about to start.
             </p>
             <p>

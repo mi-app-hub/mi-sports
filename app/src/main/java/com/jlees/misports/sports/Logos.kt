@@ -53,11 +53,14 @@ object Logos {
         return if (path.startsWith("/i/") && !path.startsWith("/i/combiner")) "https://a.espncdn.com/combiner/i?img=$path&w=$px&h=$px&scale=crop&cquality=80" else src
     }
 
-    fun cached(src: String?, px: Int): Bitmap? = src?.let { mem.get("${sizeBucket(px)}:$it") }
+    // (an image with a fallback: only the image itself, so a flag already in memory doesn't stand in before the photo is tried)
+    fun cached(src: String?, px: Int): Bitmap? = src?.substringBefore('\n')?.let { mem.get("${sizeBucket(px)}:$it") }
 
     /** [src] at about [px] pixels, from memory, the cache folder, or the network; null when it can't be had. Never on the main thread. */
     fun load(ctx: Context, src: String?, px: Int): Bitmap? {
         if (src.isNullOrBlank()) return null
+        // an image with a fallback behind it (withFallback): the first that can be had
+        if ('\n' in src) return src.split('\n').firstNotNullOfOrNull { load(ctx, it, px) }
         val size = sizeBucket(px)
         val key = "$size:$src"
         mem.get(key)?.let { return it }
@@ -66,6 +69,8 @@ object Logos {
         // read: it's in use, so the trim keeps it (it goes by when each file was last used, not when it was fetched)
         if (bmp != null) file.setLastModified(System.currentTimeMillis())
         if (bmp == null && recentlyFailed(key)) return null
+        // Settings › Downloads › Logos & Photos off: only what's kept
+        if (bmp == null && !com.jlees.misports.data.Downloads.images) return null
         // ESPN said it has no such image lately (a player without a photo): not asked again for a day, across launches
         val none = File(dir(ctx), md5(key) + ".none")
         if (bmp == null && none.exists() && System.currentTimeMillis() - none.lastModified() < 24 * 3_600_000L) return null

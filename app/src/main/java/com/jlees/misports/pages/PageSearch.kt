@@ -4,6 +4,9 @@
 // Each loads what it searches once (not again as you type) and filters as you type.
 package com.jlees.misports.pages
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.*
@@ -25,6 +28,7 @@ fun searchHint(p: Page?): String = when (p) {
     is Page.TeamPage -> "Search ${p.team.short.ifEmpty { p.team.name }}"
     is Page.LeaguePage -> "Search ${p.league.short}"
     is Page.GamePage -> "Search This Game"
+    is Page.TournamentPage -> "Search This Tournament"
     Page.Following -> "Search Following"
     Page.Leagues -> "Search Leagues"
     Page.Search, null -> "Search Everything"
@@ -50,9 +54,9 @@ internal fun StatTable.matching(q: String): StatTable? {
 fun PlayerSearch(vm: SportsViewModel, league: League, id: String, q: String) {
     val ctx = LocalContext.current
     val (all, retry) = rememberLoad("$league:$id:player-search") {
-        val bio = Espn.athlete(league, id)
-        val (season, news) = runCatching { Espn.overview(league, id) }.getOrDefault(null to emptyList())
-        val tables = listOfNotNull(season, runCatching { Espn.gameLog(league, id) }.getOrNull()) + runCatching { Espn.career(league, id) }.getOrDefault(emptyList())
+        val bio = com.jlees.misports.catalog.Catalog.athlete(league, id)
+        val (season, news) = runCatching { com.jlees.misports.catalog.Catalog.overview(league, id) }.getOrDefault(null to emptyList())
+        val tables = listOfNotNull(season, runCatching { com.jlees.misports.catalog.Catalog.gameLog(league, id) }.getOrNull()) + runCatching { com.jlees.misports.catalog.Catalog.career(league, id) }.getOrDefault(emptyList())
         val sleeper = if (league == League.NFL) runCatching { Sleeper.forPlayer(ctx, id) }.getOrNull() else null
         PlayerData(bio?.facts.orEmpty() + bio?.season.orEmpty() + sleeper?.lines.orEmpty(), tables, news)
     }
@@ -75,11 +79,11 @@ private class PlayerData(val facts: List<Pair<String, String>>, val tables: List
 fun TeamSearch(vm: SportsViewModel, team: Team, q: String) {
     val (all, retry) = rememberLoad("${team.key}:search") {
         TeamData(
-            roster = runCatching { Espn.roster(team.league, team.id) }.getOrDefault(emptyList()).flatMap { it.players }.distinctBy { it.id },
-            games = runCatching { Espn.schedule(team.league, team.id) }.getOrDefault(emptyList()),
-            stats = runCatching { Espn.teamStats(team.league, team.id) }.getOrDefault(emptyList()),
-            injuries = runCatching { Espn.injuries(team.league, team.id) }.getOrDefault(emptyList()),
-            news = runCatching { Espn.teamNews(team.league, team.id) }.getOrDefault(emptyList()),
+            roster = runCatching { com.jlees.misports.catalog.Catalog.roster(team.league, team.id) }.getOrDefault(emptyList()).flatMap { it.players }.distinctBy { it.id },
+            games = runCatching { com.jlees.misports.catalog.Catalog.schedule(team.league, team.id) }.getOrDefault(emptyList()),
+            stats = runCatching { com.jlees.misports.catalog.Catalog.teamStats(team.league, team.id) }.getOrDefault(emptyList()),
+            injuries = runCatching { com.jlees.misports.catalog.Catalog.injuries(team.league, team.id) }.getOrDefault(emptyList()),
+            news = runCatching { com.jlees.misports.catalog.Catalog.teamNews(team.league, team.id) }.getOrDefault(emptyList()),
         )
     }
     PageList {
@@ -106,15 +110,16 @@ fun LeagueSearch(vm: SportsViewModel, league: League, q: String) {
     // its teams (or, for Formula 1, its drivers and constructors) and today's games, loaded once
     val (all, retry) = rememberLoad("$league:search") {
         LeagueData(
-            teams = if (league.hasTeams) runCatching { Espn.teams(league) }.getOrDefault(emptyList()) else emptyList(),
-            games = runCatching { if (league.hasTeams) Espn.scoreboard(league, java.time.LocalDate.now()) else Espn.scoreboardNow(league) }.getOrDefault(emptyList()),
+            teams = if (league.hasTeams) runCatching { com.jlees.misports.catalog.Catalog.teams(league) }.getOrDefault(emptyList()) else emptyList(),
+            games = runCatching { if (league.hasTeams) com.jlees.misports.catalog.Catalog.scoreboard(league, java.time.LocalDate.now()) else com.jlees.misports.catalog.Catalog.scoreboardNow(league) }.getOrDefault(emptyList()),
             tables = if (league == League.F1) listOfNotNull(runCatching { Jolpica.drivers() }.getOrNull(), runCatching { Jolpica.constructors() }.getOrNull()) else emptyList(),
         )
     }
-    // its players: ESPN's search, kept to this league, after a pause in typing
+    // its players: the search of the source that covers it (only that one), kept to this league, after a pause in typing
     val players by produceState(emptyList<Found.PlayerHit>(), q) {
         delay(350)
-        value = withContext(Dispatchers.IO) { runCatching { Espn.search(q) }.getOrDefault(emptyList()) }.filterIsInstance<Found.PlayerHit>().filter { it.league == league }
+        val cat = com.jlees.misports.catalog.Catalog
+        value = withContext(Dispatchers.IO) { runCatching { cat.searchSource(com.jlees.misports.catalog.Sources.of(league), q).found }.getOrDefault(emptyList()) }.filterIsInstance<Found.PlayerHit>().filter { it.league == league }
     }
     PageList {
         loaded(all, retry) { d ->
@@ -135,9 +140,10 @@ private class LeagueData(val teams: List<Team>, val games: List<Game>, val table
 /** A game: its leaders, players' lines in the box score, plays, team stats and info (a field or match: who's in it). */
 @Composable
 fun GameSearch(vm: SportsViewModel, league: League, id: String, seed: Game?, q: String) {
+    var allPlays by remember(q) { mutableStateOf(false) }
     val (all, retry) = rememberLoad("$league:$id:game-search") {
-        if (league.kind == Kind.TEAMS) Espn.summary(league, id)
-        else Espn.scoreboardNow(league).firstOrNull { it.id == id }?.let { GameDetail(it) }
+        if (league.kind == Kind.TEAMS) com.jlees.misports.catalog.Catalog.summary(league, id)
+        else com.jlees.misports.catalog.Catalog.scoreboardNow(league).firstOrNull { it.id == id }?.let { GameDetail(it) }
     }
     PageList {
         loaded(all, retry) { d ->
@@ -157,7 +163,8 @@ fun GameSearch(vm: SportsViewModel, league: League, id: String, seed: Game?, q: 
                 StatTableView(StatTable(listOf(team, t.title).filter { it.isNotEmpty() }.joinToString(" · "), t.labels, t.rows),
                     onPlayer = { pid, name -> vm.open(Page.PlayerPage(league, pid, name)) }, nameLines = 2)
             }
-            section("p", "Plays", plays.take(100), { "p:${it.id}" }) { p -> PlayRow(p, g) }
+            section("p", "Plays", if (allPlays) plays else plays.take(100), { "p:${it.id}" }) { p -> PlayRow(p, g) }
+            if (!allPlays && plays.size > 100) item(key = "more:p") { ShowMore { allPlays = true } }
             section("s", "Team Stats", stats) { (label, a, h) -> TeamStatRow(g, label, a, h) }
             section("i", "Info", info) { line -> InfoRow("", line) }
         }
@@ -196,22 +203,57 @@ fun LeaguesSearch(vm: SportsViewModel, q: String) {
 @Composable
 fun EverythingSearch(vm: SportsViewModel, q: String) {
     val leagues = leaguesMatching(q)
-    // (the query answered, what ESPN found): the last answer stays up while the next is on its way, and "No Matches"
-    // waits for the answer to this query
-    val answer by produceState("" to emptyList<Found>(), q) {
-        if (q.length < 2) { value = q to emptyList(); return@produceState }
-        delay(350)
-        value = q to withContext(Dispatchers.IO) { runCatching { Espn.search(q) }.getOrDefault(emptyList()) }
+    // what's known shows at once (Catalog's records), then each source's finds join as they come in; the last answer
+    // stays up while the next is on its way, and "No Matches" waits for the answer to this query
+    // more from the sources (Show More on teams or players): asked for only then
+    var wide by remember(q) { mutableStateOf(false) }
+    val answer by produceState(Answer("", emptyList(), false), q, wide) {
+        if (q.length < 2) { value = Answer(q, emptyList(), false); return@produceState }
+        var places = if (wide) value.places else emptyMap()
+        val cat = com.jlees.misports.catalog.Catalog
+        if (!wide) delay(350)
+        val known = withContext(Dispatchers.IO) { runCatching { cat.searchKnown(q) }.getOrDefault(emptyList()) }
+        // (asking again for more: what's showing stays while the rest comes)
+        var all = if (wide) (value.found + known).distinctBy { it.key } else known
+        var more = false
+        value = Answer("", all, false, places)
+        com.jlees.misports.catalog.Sources.all.forEach { src ->
+            withContext(Dispatchers.IO) { runCatching { cat.searchSource(src, q, if (wide) cat.SEARCH_MORE else cat.SEARCH_FIRST) }.getOrNull() }?.let { f ->
+                more = more || f.more
+                places = places + f.places
+                all = (all + f.found).distinctBy { it.key }
+            }
+            value = Answer("", all, false, places)
+        }
+        value = Answer(q, all, more && !wide, places)
     }
-    val teams = answer.second.filterIsInstance<Found.TeamHit>()
-    val players = answer.second.filterIsInstance<Found.PlayerHit>()
-    PageList {
-        section("g", "Leagues", leagues, { "L:${it.name}" }) { l -> LeagueRow(vm, l) }
-        section("t", "Teams", teams, { it.key }) { f -> FoundRow(vm, f) }
-        section("p", "Players", players, { it.key }) { f -> FoundRow(vm, f) }
-        if (answer.first == q && leagues.isEmpty() && teams.isEmpty() && players.isEmpty()) item(key = "none") { EmptyState("search", "No Matches") }
+    // each section what most searches want (a competition's latest two seasons; the first teams and players), the rest
+    // behind its Show More
+    val (tournaments, teams, players) = com.jlees.misports.catalog.Catalog.sections(answer.found, answer.places)
+    val opened = remember(q) { mutableStateListOf<String>() }
+    // still being answered (the last answer is for another query, or a source hasn't come back): a bar at the top, and
+    // while nothing's found yet, the placeholder rows rather than a blank page
+    val searching = q.length >= 2 && answer.q != q
+    Box(Modifier.fillMaxSize()) {
+        PageList {
+            section("g", "Leagues", leagues, { "L:${it.name}" }) { l -> LeagueRow(vm, l) }
+            for ((id, title, found) in listOf(Triple("o", "Tournaments", tournaments), Triple("t", "Teams", teams), Triple("p", "Players", players))) {
+                val (main, rest) = found
+                section(id, title, main + if (id in opened) rest else emptyList(), { it.key }) { f -> FoundRow(vm, f) }
+                // (teams and players: also more from the sources, asked for only now)
+                val fetchMore = id != "o" && answer.more
+                if ((rest.isNotEmpty() || fetchMore) && id !in opened) item(key = "more:$id") { ShowMore { opened += id; if (fetchMore) wide = true } }
+            }
+            val none = listOf(tournaments, teams, players).all { it.first.isEmpty() }
+            if (searching && none) item(key = "searching") { com.jlees.misports.home.SkeletonRows(4) }
+            if (answer.q == q && leagues.isEmpty() && none) item(key = "none") { EmptyState("search", "No Matches") }
+        }
+        if (searching) LoadingBar(Modifier.align(androidx.compose.ui.Alignment.TopCenter))
     }
 }
+
+/** What search found for [q] (blank while still answering), whether a source has more to give ([more]), and each find's place in the answers. */
+private class Answer(val q: String, val found: List<Found>, val more: Boolean, val places: Map<String, Int> = emptyMap())
 
 /** A group of matches: its heading, then its rows ([key]: each row's, else its place); nothing when none match. */
 private fun <T> LazyListScope.section(id: String, title: String, list: List<T>, key: ((T) -> Any)? = null, row: @Composable (T) -> Unit) {

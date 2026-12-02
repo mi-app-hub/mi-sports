@@ -80,10 +80,14 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     /** The home Pill's search, and what ESPN found for it (teams and players). */
     var query by mutableStateOf("")
     var found by mutableStateOf<List<Found>>(emptyList()); private set
+    /** A search is on its way (from the first key to the last source's answer): its loading bar and placeholder rows. */
+    var searching by mutableStateOf(false); private set
+    /** A source answered with as many as it was asked for: Show More asks it again for more ([searchMore]). */
+    var searchHasMore by mutableStateOf(false); private set
+    /** Each find's place in this search's answers (Catalog.popularFirst orders by it). */
+    var searchPlaces by mutableStateOf<Map<String, Int>>(emptyMap()); private set
     /** Nothing could be fetched and nothing's saved: the scores say so, with Try Again. */
     var offline by mutableStateOf(false); private set
-    /** The Pill has been held to search (the walkthrough's last step). */
-    var searchOpened by mutableStateOf(false)
 
     // ---- sheets, pages, dialogs
     var sheet by mutableStateOf(Sheet.NONE)
@@ -117,7 +121,8 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             if (v && ready) startRefreshing() else refreshJob?.cancel()
             // the widgets drawn once on leaving, with everything fetched or followed meanwhile: while the app is on
             // screen they can't be seen, so it doesn't redraw them on each refresh
-            if (!v && ready) com.jlees.misports.widgets.Widgets.updateAll(getApplication())
+            // (only with Background Updates on: redrawing may fetch a team's season)
+            if (!v && ready && settings.backgroundUpdates) com.jlees.misports.widgets.Widgets.updateAll(getApplication())
         }
 
     private var started = false
@@ -130,6 +135,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                 data = SportsData.get(getApplication())
                 settings = data.settings.migrated()
             }
+            com.jlees.misports.data.Downloads.follow(settings)
             chip = Chip.of(settings.lastChip).let { if (it is Chip.One && it.league !in follows.all.leagueSet()) Chip.All else it }
             var look = Triple(settings.themeMode, settings.accentColor, settings.pureBlack)
             settingsSaver = Saver(300, { settings }) {
@@ -143,11 +149,13 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
             if (data.store.keptAside) Notices.show("Couldn't read some saved data. It was kept aside", long = true)
             if (visible) startRefreshing()
             whatsNew.checkAtLaunch()
-            updater.checkQuietly()
+            if (settings.updateChecks) updater.checkQuietly()
             Alerts.schedule(getApplication(), settings)
             withContext(Dispatchers.IO) {
                 PinnedGames.post(later = Alerts.laterPins(getApplication()), dismissed = Alerts.unpinned(getApplication()))
                 SportsData.trimCaches(getApplication())
+                // every league's tournaments, learned once a day (their lists kept on disk), so search finds them at once
+                if (settings.tournamentLists) com.jlees.misports.catalog.Catalog.learnTournaments()
                 File(getApplication<Application>().cacheDir, "updates").deleteRecursively() // an update downloaded last time is installed by now
             }
         }
@@ -156,6 +164,8 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     fun updateSettings(f: Settings.() -> Settings) {
         val before = settings
         settings = settings.f()
+        com.jlees.misports.data.Downloads.follow(settings)
+        if (settings.autoRefresh && !before.autoRefresh) refreshSoon()
         if (settings.backgroundUpdates != before.backgroundUpdates || settings.wifiOnly != before.wifiOnly || alertsChanged(before, settings))
             Alerts.schedule(getApplication(), settings)
     }
@@ -214,6 +224,8 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     if (due.isNotEmpty()) fetch(due, d)
                 }
+                // Settings › Downloads › Auto Refresh off: fetched once when shown, then on a pull or the refresh button
+                if (!settings.autoRefresh) break
                 delay(5_000L)
             }
         }
@@ -256,15 +268,33 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     // ---- search (the home Pill, and the pages sheet's)
 
     private var searchJob: Job? = null
-    /** ESPN's teams and players for [q], after a pause in typing; what's found replaces [found] (nothing, if it fails). */
-    fun search(q: String) {
+    /**
+     * Teams, players and tournaments for [q], after a pause in typing: what's known already at once (Catalog's
+     * records), then each source's finds added as they come in, so a slow source never holds up the rest.
+     */
+    fun search(q: String, wide: Boolean = false) {
         searchJob?.cancel()
-        if (q.trim().length < 2) { found = emptyList(); return }
+        if (q.trim().length < 2) { found = emptyList(); searching = false; searchHasMore = false; return }
+        searching = true
         searchJob = viewModelScope.launch {
-            delay(350)
-            found = withContext(Dispatchers.IO) { runCatching { Espn.search(q.trim()) }.getOrDefault(emptyList()) }
+            if (!wide) delay(350)
+            val term = q.trim()
+            val cat = com.jlees.misports.catalog.Catalog
+            val limit = if (wide) cat.SEARCH_MORE else cat.SEARCH_FIRST
+            // (asking again for more: what's showing stays while the rest comes)
+            val known = withContext(Dispatchers.IO) { cat.searchKnown(term) }
+            found = if (wide) (found + known).distinctBy { it.key } else known
+            if (!wide) searchPlaces = emptyMap()
+            var more = false
+            val asks = com.jlees.misports.catalog.Sources.all.map { s -> async(Dispatchers.IO) { runCatching { cat.searchSource(s, term, limit) }.getOrNull() } }
+            asks.forEach { a -> a.await()?.let { f -> more = more || f.more; searchPlaces = searchPlaces + f.places; found = (found + f.found).distinctBy { it.key } } }
+            searchHasMore = more && !wide
+            searching = false
         }
     }
+
+    /** Show More on the search's teams or players: each source asked again, for more. */
+    fun searchMore() { if (searchHasMore) search(query, wide = true) }
 
     // ---- pages
 
@@ -291,6 +321,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     fun open(f: Found) = when (f) {
         is Found.TeamHit -> open(Page.TeamPage(f.team))
         is Found.PlayerHit -> open(Page.PlayerPage(f.league, f.id, f.name))
+        is Found.TournamentHit -> open(Page.TournamentPage(f.ref))
     }
 
     /** The sheet has slid away: its pages go. */
@@ -306,18 +337,19 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun toggleFollow(f: Found) {
         if (f is Found.TeamHit) { toggleFollow(f.team); return }
-        val hit = f as Found.PlayerHit
+        val hit = f as? Found.PlayerHit ?: return // a tournament: not something to follow
         val p = Player(hit.league, hit.id, hit.name, hit.image)
         val following = !follows.isFollowed(p)
         toggleFollow(p)
         if (following) viewModelScope.launch {
-            withContext(Dispatchers.IO) { runCatching { Espn.athlete(hit.league, hit.id) }.getOrNull() }?.let { follows.refreshDetails(it.asPlayer()) }
+            withContext(Dispatchers.IO) { runCatching { com.jlees.misports.catalog.Catalog.athlete(hit.league, hit.id) }.getOrNull() }?.let { follows.refreshDetails(it.asPlayer()) }
         }
     }
 
     fun isFollowed(f: Found) = when (f) {
         is Found.TeamHit -> follows.isFollowed(f.team)
         is Found.PlayerHit -> follows.isFollowed(Player(f.league, f.id, f.name))
+        is Found.TournamentHit -> false
     }
 
     fun toggleFollow(l: League) = toggle(follows.isFollowed(l), l.title, { follows.follow(l) }, { follows.unfollow(l) }) { follows.put(l, it) }
@@ -394,7 +426,8 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
         val before = follows.teams.size + follows.players.size + follows.leagues.size
         follows.addAll(Follows(b.follows, b.players, b.leagues))
         follows.addPins(b.pins)
-        settings = b.settings.importedOver(settings)
+        // (through updateSettings, as every change: the Downloads switches follow, background work is rescheduled)
+        updateSettings { b.settings.importedOver(this) }
         val added = follows.teams.size + follows.players.size + follows.leagues.size - before
         Notices.show(if (added == 1) "Restored 1 follow" else "Restored $added follows", done = true)
         followsChanged()
@@ -402,9 +435,7 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Back to the defaults; the hidden state (the walkthrough seen, this phone's update and What's New marks) stays. */
     fun resetSettings() {
-        val s = settings
-        settings = Settings(walkthroughSeen = s.walkthroughSeen, lastChip = s.lastChip, lastUpdateCheck = s.lastUpdateCheck, lastSeenVersion = s.lastSeenVersion)
-        Alerts.schedule(getApplication(), settings)
+        updateSettings { Settings(walkthroughSeen = walkthroughSeen, lastChip = lastChip, lastUpdateCheck = lastUpdateCheck, lastSeenVersion = lastSeenVersion) }
         Notices.show("Settings reset", done = true)
     }
 
@@ -422,5 +453,9 @@ class SportsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Leaving the app: whatever changed since it was last on disk. */
-    fun saveNow() { if (ready) (listOfNotNull(settingsSaver, scores.saver) + follows.savers).forEach { it.writeNow() } }
+    fun saveNow() {
+        if (!ready) return
+        (listOfNotNull(settingsSaver, scores.saver) + follows.savers).forEach { it.writeNow() }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { com.jlees.misports.catalog.Catalog.store.save() } }
+    }
 }

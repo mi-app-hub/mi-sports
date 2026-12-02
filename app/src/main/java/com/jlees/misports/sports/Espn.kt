@@ -82,8 +82,11 @@ object Espn {
      * A whole month of a league (dates=YYYYMM; ESPN refuses day ranges), up to 1,000 games: enough for every pro league.
      * College leagues use their teams' schedules instead (monthFromSchedules).
      */
-    fun scoreboardMonth(l: League, month: java.time.YearMonth): List<Game> = synchronized(monthLock) {
-        Http.stream("${base(l)}/scoreboard?dates=${"%04d%02d".format(month.year, month.monthValue)}&limit=1000") { parseScoreboard(parseJson(it), l) }
+    fun scoreboardMonth(l: League, month: java.time.YearMonth, keep: Boolean = false): List<Game> = synchronized(monthLock) {
+        val url = "${base(l)}/scoreboard?dates=${"%04d%02d".format(month.year, month.monthValue)}&limit=1000"
+        // [keep]: a tournament's month, once it's over, read from disk (a finished postseason opened again asks nothing)
+        if (keep && Saved.settled(month.atEndOfMonth())) parseScoreboard(Saved.get(url, freshForMs = Saved.SETTLED_MS), l)
+        else Http.stream(url) { parseScoreboard(parseJson(it), l) }
     }
     /**
      * Months are fetched one at a time: a big league's month is megabytes of JSON (an NBA November, 215 games, about
@@ -95,12 +98,6 @@ object Espn {
 
     fun teams(l: League): List<Team> = parseTeams(page("${base(l)}/teams?limit=1000"), l)
     fun team(l: League, id: String): TeamInfo? = parseTeamInfo(page("${base(l)}/teams/$id"), l)
-    /** Teams' seasons ("NBA:13"), kept 30 minutes and shared by the timeline's months (college teams) and the widgets. */
-    private val seasons = Expiring<String, List<Game>>(30 * 60_000L)
-    /** [id]'s season as last fetched within 30 minutes, else fetched ([schedule]). */
-    fun season(l: League, id: String): List<Game> = seasons.get("${l.name}:$id") { schedule(l, id) }
-    /** Forgets the seasons kept, so the next ask fetches them again (a widget's refresh button). */
-    fun forgetSeasons() = seasons.clear()
 
     /**
      * A team's season: ESPN's schedule, or where that fails on ESPN's side (rugby's always does) the league's scoreboards
@@ -125,34 +122,55 @@ object Espn {
     fun athlete(l: League, id: String): PlayerBio? = parseAthlete(page("$CORE/${l.sport}/${l.slug}/athletes/$id"), l)
     fun overview(l: League, id: String) = parseOverview(page("$CORE/${l.sport}/${l.slug}/athletes/$id/overview"))
     fun gameLog(l: League, id: String): StatTable? = parseGameLog(page("$CORE/${l.sport}/${l.slug}/athletes/$id/gamelog"))
-    fun career(l: League, id: String): List<StatTable> =
-        if (l.sport == "tennis") tennisCareer(l, id) else parseCareer(page("$CORE/${l.sport}/${l.slug}/athletes/$id/stats"))
+    fun career(l: League, id: String, seasons: Int): List<StatTable> =
+        if (l.sport == "tennis") tennisCareer(l, id, seasons) else parseCareer(page("$CORE/${l.sport}/${l.slug}/athletes/$id/stats"))
 
     // ---- tennis players: ESPN's site API has no career or game log for them (its /stats is a 404, its game log empty),
     // its core API has both
 
     private fun coreBase(l: League) = "https://sports.core.api.espn.com/v2/sports/${l.sport}/leagues/${l.slug}"
 
-    /** A tennis player's singles record: this season's and their career's. */
-    private fun tennisCareer(l: League, id: String): List<StatTable> {
+    /**
+     * A tennis player's singles record, season by season, their latest [seasons] (each its own ask; the table says when
+     * there are more, back to their debut, as far as ESPN keeps them: 2007), newest first, then their career's. Asked at
+     * once; a past season's is kept on disk a month (it doesn't change), and a season they didn't play (a 404) is left out.
+     */
+    private fun tennisCareer(l: League, id: String, seasons: Int): List<StatTable> {
         val year = LocalDate.now().year
-        val season = runCatching { page("${coreBase(l)}/seasons/$year/types/2/athletes/$id/statistics") }.getOrNull()
-        return listOfNotNull(parseTennisCareer(listOfNotNull(season?.let { "$year" to it }, "Career" to page("${coreBase(l)}/athletes/$id/statistics"))))
+        val debut = runCatching { parseJson(page("${coreBase(l)}/athletes/$id"))["debutYear"].num?.toInt() }.getOrNull() ?: (year - 10)
+        val years = (year downTo maxOf(debut, 2007)).toList()
+        val rows = years.take(seasons).map { y ->
+            val url = "${coreBase(l)}/seasons/$y/types/2/athletes/$id/statistics"
+            com.jlees.misports.catalog.Catalog.pool.submit<Pair<String, String>?> {
+                runCatching { "$y" to if (y == year) page(url) else Saved.get(url, freshForMs = 30 * 24 * 3_600_000L) }.getOrNull()
+            }
+        }.mapNotNull { runCatching { it.get(20, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull() }
+        return listOfNotNull(parseTennisCareer(rows + ("Career" to page("${coreBase(l)}/athletes/$id/statistics")))?.let { t ->
+            StatTable(t.title, t.labels, t.rows, more = years.size > seasons)
+        })
     }
 
     /**
      * A tennis player's matches in their last [tournaments] tournaments, newest first. Their event log names the
      * tournaments (newest first), each tournament's start date comes from its own answer, and a day's scoreboard holds
      * every match of the tournaments on then: about two asks a tournament, where match by match would be a hundred.
-     * (Through [page], so kept on disk: a past tournament's draw doesn't change.)
+     * A tournament's date, and a finished tournament's draw, are read from disk once kept (they don't change), so Show
+     * More asks only for the tournaments it adds. [Matches.more]: their log names more tournaments than these.
      */
-    fun tennisMatches(l: League, id: String, tournaments: Int = 5): List<Game> {
-        val days = parseEventLog(page("${coreBase(l)}/athletes/$id/eventlog")).take(tournaments).mapNotNull { e ->
-            runCatching { parseJson(page("${coreBase(l)}/events/$e"))["date"].str?.take(10)?.replace("-", "") }.getOrNull()
+    fun tennisMatches(l: League, id: String, tournaments: Int = 5): Matches {
+        val log = parseEventLog(page("${coreBase(l)}/athletes/$id/eventlog"))
+        val days = log.take(tournaments).mapNotNull { e ->
+            runCatching { parseJson(Saved.get("${coreBase(l)}/events/$e", freshForMs = Saved.SETTLED_MS))["date"].str?.take(10) }.getOrNull()
         }.distinct()
-        return days.flatMap { d -> runCatching { parseScoreboard(page(withQuery(l, "${base(l)}/scoreboard?dates=$d")), l) }.getOrDefault(emptyList()) }
-            .filter { g -> g.sides.any { it.id == id || it.id.split('-').contains(id) } }.distinctBy { it.id }.sortedByDescending { it.start }
+        val games = days.flatMap { d ->
+            // (a tournament's draw is settled two weeks after it starts)
+            val over = runCatching { Saved.settled(LocalDate.parse(d).plusDays(14)) }.getOrDefault(false)
+            val url = withQuery(l, "${base(l)}/scoreboard?dates=${d.replace("-", "")}")
+            runCatching { parseScoreboard(if (over) Saved.get(url, freshForMs = Saved.SETTLED_MS) else page(url), l) }.getOrDefault(emptyList())
+        }.filter { g -> g.sides.any { it.id == id || it.id.split('-').contains(id) } }.distinctBy { it.id }.sortedByDescending { it.start }
+        return Matches(games, more = log.size > tournaments)
     }
 
-    fun search(q: String): List<Found> = parseSearch(Http.get("https://site.web.api.espn.com/apis/search/v2?query=${URLEncoder.encode(q, "UTF-8")}&limit=8"))
+    /** ESPN's teams and players named like [q]. */
+    fun search(q: String, limit: Int): List<Found> = parseSearch(Http.get("https://site.web.api.espn.com/apis/search/v2?query=${URLEncoder.encode(q, "UTF-8")}&limit=$limit"))
 }

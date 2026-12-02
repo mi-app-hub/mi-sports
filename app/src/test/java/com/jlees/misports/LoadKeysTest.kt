@@ -11,7 +11,8 @@ import java.io.File
  */
 class LoadKeysTest {
     @Test fun eachLoadKeyFetchesOneThing() {
-        val call = Regex("""rememberLoad\("([^"]+)"[^{]*\{\s*([^\n]*)""")
+        // the fetch is the block after the call's arguments (which may hold a block of their own: every = { … })
+        val call = Regex("""rememberLoad\("([^"]+)"[^\n]*?\)\s*\{\s*([^\n]*)""")
         val byKey = File("src/main/java").walk().filter { it.extension == "kt" }
             .flatMap { f -> call.findAll(f.readText()).map { it.groupValues[1] to it.groupValues[2].trim() } }
             .groupBy({ it.first }, { it.second })

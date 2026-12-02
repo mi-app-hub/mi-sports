@@ -17,7 +17,6 @@ import android.widget.RemoteViews
 import com.jlees.misports.MainActivity
 import com.jlees.misports.R
 import com.jlees.misports.live.Alerts
-import com.jlees.misports.live.Notify
 import com.jlees.misports.sports.*
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -41,7 +40,7 @@ open class Base : AppWidgetProvider() {
     override fun onDisabled(ctx: Context) = Widgets.placedChanged(ctx)
     override fun onReceive(ctx: Context, intent: Intent) {
         // refresh: the seasons kept fetched again, the lists redrawn, and a check for the latest scores
-        if (intent.action == Widgets.REFRESH) { Espn.forgetSeasons(); Widgets.updateAll(ctx); Alerts.checkSoon(ctx); return }
+        if (intent.action == Widgets.REFRESH) { com.jlees.misports.catalog.Catalog.forgetSeasons(); Widgets.updateAll(ctx); Alerts.checkSoon(ctx); return }
         if (intent.action == Widgets.TODAY) { Widgets.goToday(ctx, intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)); return }
         super.onReceive(ctx, intent)
     }
@@ -142,7 +141,7 @@ object Widgets {
         }
         for (id in ids(StandingsWidget::class.java)) {
             val league = leagueOf(ctx, id)
-            val tables = runCatching { standings.get(league) { Espn.standings(league) } }.getOrDefault(emptyList())
+            val tables = runCatching { standings.get(league) { com.jlees.misports.catalog.Catalog.standings(league) } }.getOrDefault(emptyList())
             val v = list(ctx, mgr, id, "${league.short} Standings", "leaderboard", null)
             v.setViewVisibility(R.id.list, View.GONE) // its rows are added here, not scrolled
             v.removeAllViews(R.id.rows)

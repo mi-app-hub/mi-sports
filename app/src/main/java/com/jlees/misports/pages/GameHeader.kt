@@ -3,34 +3,21 @@
 // or a match the score that fades into a bar (CompactScoreboard). Split from GamePage.kt, which lays out the tabs.
 package com.jlees.misports.pages
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import kotlinx.coroutines.launch
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.jlees.misports.Page
 import com.jlees.misports.SportsViewModel
-import com.jlees.misports.home.GroupHeader
-import com.jlees.misports.league.Extra
-import com.jlees.misports.league.LeagueExtras
 import com.jlees.misports.live.rememberAlertAsk
 import com.jlees.misports.sports.*
 import com.jlees.misports.ui.common.*

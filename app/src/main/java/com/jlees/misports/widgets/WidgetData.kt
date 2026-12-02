@@ -25,7 +25,7 @@ internal object WidgetData {
         return (f.teams.flatMap(::team) + f.players.flatMap { player(d, it) } + f.leagues.flatMap { league(d, it) }).filter { f.shows(it) }
     }
 
-    private fun season(l: League, teamId: String) = runCatching { Espn.season(l, teamId) }.getOrDefault(emptyList())
+    private fun season(l: League, teamId: String) = runCatching { com.jlees.misports.catalog.Catalog.season(l, teamId) }.getOrDefault(emptyList())
 
     private fun days(d: SportsData.Loaded, l: League, range: IntRange): List<Game> {
         val today = LocalDate.now(); val zone = ZoneId.systemDefault(); val now = System.currentTimeMillis()

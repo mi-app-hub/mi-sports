@@ -30,7 +30,7 @@ interface Choice { val label: String }
     @SerialName("sans_flex") STANDARD("Standard"), @SerialName("rounded") ROUNDED("Rounded"), @SerialName("system") SYSTEM("System")
 }
 
-/** Scores › Refresh: how often scores on screen update while a game is live. */
+/** Downloads › Refresh: how often scores on screen update while a game is live. */
 @Serializable enum class Refresh(override val label: String, val seconds: Int) : Choice {
     @SerialName("15") FAST("15s", 15), @SerialName("30") NORMAL("30s", 30), @SerialName("60") SLOW("60s", 60),
 }
@@ -74,9 +74,18 @@ data class Settings(
     val startAlerts: Boolean = false,
     /** Every score and lead change in your teams' games, while they're on. */
     val bigMoments: Boolean = false,
-    /** Checking your teams' games about every 15 minutes while mi. Sports is closed (for alerts and widgets). */
+    // ---- Downloads (everything mi. Sports fetches without being asked: each can be turned off)
+    /** Checking your teams' games about every 15 minutes while mi. Sports is closed (for alerts and widgets), and the widgets redrawn on leaving. */
     val backgroundUpdates: Boolean = true,
     val wifiOnly: Boolean = false,
+    /** Scores on screen fetched again by themselves (the Refresh setting's pace while live); off: once when shown, then on a pull or the refresh button. */
+    val autoRefresh: Boolean = true,
+    /** Team logos and player photos downloaded as they're shown; off: only those already kept, else initials. */
+    val downloadImages: Boolean = true,
+    /** Golf, racing, fight and tennis schedules fetched at launch (one small ask a day each), so search finds their tournaments. */
+    val tournamentLists: Boolean = true,
+    /** A look for a new version on GitHub, once a day at launch. */
+    val updateChecks: Boolean = true,
     // ---- Gestures
     /** Holding the home Pill opens search. */
     val longPressSearch: Boolean = true,

@@ -6,7 +6,7 @@ import { useHighlight } from "@/hooks/useHighlight";
 import { motion } from "framer-motion";
 import { DeviceMockup } from "@/components/device-mockup";
 import {
-  ArrowDown, ArrowUp, Bell, CalendarDays, Hand, Info, LayoutGrid, Navigation, Palette, Pin,
+  ArrowDown, ArrowUp, Bell, CalendarDays, Download, Hand, Info, LayoutGrid, Navigation, Palette, Pin,
   Plus, RefreshCw, Search, Settings2, ShieldCheck, Star, Trophy, Upload, User, Users, Zap,
 } from "lucide-react";
 
@@ -65,7 +65,7 @@ export default function UserDocs() {
                 <GuideItem icon={<ArrowDown size={20} />} title="Scroll down for what's next" desc="Games to come, up to a year ahead." />
                 <GuideItem icon={<Zap size={20} />} title="Live games stand out" desc="A game that's on is a size bigger, with a red LIVE badge, the clock in the left column and the leader's score in the accent colour." />
                 <GuideItem icon={<Trophy size={20} />} title="By day, by league" desc="Each day is split by league. Your teams' and players' games come first. The day you're looking at heads the page, with Today to come back." />
-                <GuideItem icon={<RefreshCw size={20} />} title="Always fresh" desc="While a game is on, scores refresh every 15, 30 or 60 seconds (Settings › Scores › Refresh); the arrow beside the day refreshes now. Odds show under games to come." />
+                <GuideItem icon={<RefreshCw size={20} />} title="Always fresh" desc="While a game is on, scores refresh every 15, 30 or 60 seconds (Settings › Downloads › Refresh); the arrow beside the day refreshes now. Odds show under games to come." />
                 <GuideItem icon={<RefreshCw size={20} />} title="Offline" desc="When ESPN can't be reached, what was loaded last stays on screen: the timeline's months, and any page you've opened before." />
               </div>
             </Section>
@@ -105,6 +105,9 @@ export default function UserDocs() {
               <Para>In Settings › Alerts, for the teams and players you follow: Live Notification (their games pinned automatically), Big Moments (every score and lead change), Game Starting (15 minutes before) and Final Scores. Each is off until you turn it on.</Para>
             </Section>
 
+            <Section id="tournaments" icon={<Trophy size={24} />} title="Tournaments">
+              <Para>Every tournament has a page: tennis events, golf tournaments, races, fight cards, each league&apos;s postseason (the NFL playoffs and the Super Bowl, March Madness, the College Football Playoff and the bowls, the NBA, NHL and MLB playoffs) and the cups. Its bracket shows each draw&apos;s rounds side by side with every seed and result; its Teams or Players tab lists who&apos;s in it, seeded; its Games tab every game. Find one by searching its name (or another it goes by: &quot;Super Bowl&quot;, &quot;March Madness&quot;), from a league&apos;s Tournaments tab, or from any of its games.</Para>
+            </Section>
             <Section id="widgets" icon={<LayoutGrid size={24} />} title="Widgets">
               <Para>Five widgets for your home screen: Following (the games you follow), Team, Player, League and Standings. The first four scroll through days of games, past results above and games to come below, and open at today. They wear the app's Theme, Accent Color and Pure Black; with Theme set to System they switch with your phone. Today's games sit on a tinted section, and the Today button in the heading brings you back to it. Tap a game to open it, the heading to open mi. Sports, or the refresh button to check now; hold a widget to move, resize or set it up. While a game is on, widgets refresh about every minute (every 5 with the screen off).</Para>
             </Section>
@@ -121,15 +124,21 @@ export default function UserDocs() {
               </div>
               <SettingsSection title="Scores" icon={<Zap size={16} />}>
                 <SettingItem title="Odds" desc="Show the betting line on games still to come (and the full odds on a game's page)." />
-                <SettingItem title="Refresh" desc="How often live scores update while you watch: 15s, 30s or 60s." />
               </SettingsSection>
               <SettingsSection title="Alerts" icon={<Bell size={16} />}>
                 <SettingItem title="Live Notification" desc="Your teams' and players' games pinned to your notifications with the live score." />
                 <SettingItem title="Big Moments" desc="Every score and lead change while they play." />
                 <SettingItem title="Game Starting" desc="A heads-up 15 minutes before they play." />
                 <SettingItem title="Final Scores" desc="The result when they finish." />
-                <SettingItem title="Background Updates" desc="Keep widgets up to date while mi. Sports is closed." />
+              </SettingsSection>
+              <SettingsSection title="Downloads" icon={<Download size={16} />}>
+                <SettingItem title="Auto Refresh" desc="Scores update by themselves while you watch. Off: they're fetched once when shown, then when you pull down or tap refresh." />
+                <SettingItem title="Refresh" desc="How often live scores update: 15s, 30s or 60s." />
+                <SettingItem title="Logos & Photos" desc="Team logos and player photos as they show. Off: only the ones already kept, else initials." />
+                <SettingItem title="Background Updates" desc="Keep widgets up to date, even while mi. Sports is closed." />
                 <SettingItem title="Wi-Fi Only" desc="Background updates wait for Wi-Fi." />
+                <SettingItem title="Tournament Lists" desc="Golf, racing, fight and tennis schedules, fetched once a day so search finds their tournaments. Off: tournaments are found from the games you've seen, and every postseason and cup." />
+                <SettingItem title="Update Checks" desc="Look for a new version once a day. Off: About › Check for Updates still checks when you ask." />
               </SettingsSection>
               <SettingsSection title="Look & Feel" icon={<Palette size={16} />}>
                 <SettingItem title="Theme" desc="Light, Dark or System." />

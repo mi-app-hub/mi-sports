@@ -12,22 +12,32 @@ import java.util.zip.GZIPOutputStream
 
 object Saved {
     private const val MAX_BYTES = 10L * 1024 * 1024
+    /** How long an answer about something over is read from disk without asking again: a month (it won't change). */
+    const val SETTLED_MS = 30L * 24 * 3_600_000
+
+    /** Whether what ended on [end] is settled: over two days (late results and corrections in), so its answer stays as it is. */
+    fun settled(end: java.time.LocalDate, today: java.time.LocalDate = java.time.LocalDate.now()) = end.plusDays(2).isBefore(today)
     /** Where answers are kept (the cache folder's "answers"), set when the saved data is first loaded (SportsData). */
     @Volatile var dir: File? = null
 
     /**
      * [url]'s answer, fetched and kept (unless one was kept less than [keepEveryMs] ago: a live game's summary is asked
      * for often); when the fetch fails, the one kept, if any. "Not found" (HTTP 4xx) is an answer, passed on as it is.
+     * With [freshForMs], one kept within that long is used without asking at all (lists that barely change: teams).
      */
-    fun get(url: String, keepEveryMs: Long = 0): String {
+    fun get(url: String, keepEveryMs: Long = 0, freshForMs: Long = 0): String {
         val f = dir?.let { File(it, md5(url)) }
+        if (freshForMs > 0 && f != null && f.exists() && System.currentTimeMillis() - f.lastModified() < freshForMs)
+            runCatching { return read(f) }
         return try {
             Http.get(url).also { body -> if (f != null && System.currentTimeMillis() - f.lastModified() >= keepEveryMs) keep(f, body) }
         } catch (e: IOException) {
             if (e is HttpStatus && e.missing) throw e
-            f?.takeIf { it.exists() }?.let { runCatching { GZIPInputStream(it.inputStream()).use { s -> s.readBytes().decodeToString() } }.getOrNull() } ?: throw e
+            f?.takeIf { it.exists() }?.let { runCatching { read(it) }.getOrNull() } ?: throw e
         }
     }
+
+    private fun read(f: File) = GZIPInputStream(f.inputStream()).use { s -> s.readBytes().decodeToString() }
 
     private fun keep(f: File, body: String) {
         val tmp = File(f.path + ".tmp")

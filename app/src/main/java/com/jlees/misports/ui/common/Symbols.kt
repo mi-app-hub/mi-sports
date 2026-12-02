@@ -23,7 +23,6 @@ val SymbolRes: Map<String, Int> = mapOf(
     "density_medium" to R.drawable.sym_density_medium,
     "description" to R.drawable.sym_description,
     "download" to R.drawable.sym_download,
-    "edit" to R.drawable.sym_edit,
     "emoji_events" to R.drawable.sym_emoji_events,
     "event" to R.drawable.sym_event,
     "font_download" to R.drawable.sym_font_download,

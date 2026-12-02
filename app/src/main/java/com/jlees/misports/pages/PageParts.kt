@@ -105,7 +105,8 @@ fun <T> rememberLoad(key: String, every: (() -> Int?)? = null, block: () -> T): 
             val r = withContext(Dispatchers.IO) { runCatching { latestBlock() } }
             r.onSuccess { state = Load.Done(it); synchronized(loaded) { loaded[cacheKey] = it } }.onFailure { e -> if (state !is Load.Done) state = if ((e as? com.jlees.misports.sports.HttpStatus)?.missing == true) Load.Missing else Load.Failed }
             refreshing = false
-            if (latestEvery == null) break
+            // (Settings › Downloads › Auto Refresh off: fetched once, then on a pull)
+            if (latestEvery == null || !com.jlees.misports.data.Downloads.autoRefresh) break
             // wait for the next fetch: as often as it says, rechecking what it says while it says nothing
             while (true) { val s = latestEvery?.invoke(); if (s != null) { delay(s * 1000L); break } else delay(30_000) }
         }
@@ -141,6 +142,13 @@ fun <T> LazyListScope.loaded(load: Load<T>, retry: () -> Unit, content: LazyList
         is Load.Done -> content(load.value)
     }
 }
+
+/** More than is shown: a tonal chip under the list, centred ([busy]: the rest on its way). */
+@Composable
+fun ShowMore(busy: Boolean = false, onClick: () -> Unit) =
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        com.jlees.misports.home.ChipButton(if (busy) "Loading…" else "Show More", on = false, tonal = true) { if (!busy) onClick() }
+    }
 
 @Composable
 fun Unreachable(retry: () -> Unit) {
@@ -308,3 +316,8 @@ fun WinChanceChart(values: List<Float>, awayLabel: String, homeLabel: String) {
         Txt(awayLabel, 12f, ui.cs.onSurfaceVariant, ui.semibold)
     }
 }
+
+/** mi.'s loading bar: thin, at the top of what's loading, never covering it (a search on its way, months arriving). */
+@Composable
+fun LoadingBar(modifier: Modifier = Modifier) =
+    androidx.compose.material3.LinearProgressIndicator(modifier.fillMaxWidth().padding(horizontal = 20.dp).height(2.dp))

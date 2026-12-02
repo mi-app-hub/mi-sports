@@ -74,8 +74,8 @@ fun SportsViewModel.loadMonth(m: YearMonth, force: Boolean = false) {
             f.leagueSet().map { l ->
                 async {
                     runCatching {
-                        if (monthFromSchedules(l) && l !in f.leagues) f.scheduleTeams(l).flatMap { t -> Espn.season(l, t) }
-                        else Espn.scoreboardMonth(l, m)
+                        if (monthFromSchedules(l) && l !in f.leagues) f.scheduleTeams(l).flatMap { t -> com.jlees.misports.catalog.Catalog.season(l, t) }
+                        else com.jlees.misports.catalog.Catalog.scoreboardMonth(l, m)
                     }.getOrNull()
                 }
             }.awaitAll()

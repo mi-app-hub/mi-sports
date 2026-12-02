@@ -38,6 +38,8 @@ data class Side(
     val place: String? = null,
     /** The team's colours as ESPN gives them ("002a5c"), for the game page's stat bars. */
     val color: String? = null, val altColor: String? = null,
+    /** Its seed in a tournament or postseason (a tennis draw's, March Madness's, a playoff's), where it has one. */
+    val seed: Int? = null,
 )
 
 @Serializable
@@ -57,6 +59,12 @@ data class Game(
     val possession: String? = null,
     /** A baseball game on now: who's on base, the count and the outs (the game page's diamond). */
     val diamond: Diamond? = null,
+    /** The event it's part of (a tennis or golf tournament, a race weekend, a fight card): the tournament's id. */
+    val eventId: String? = null,
+    /** Where it sits in a tournament: its draw or bracket ("Men's Singles", "AFC", "West Region") and round ("Semifinal"). */
+    val draw: String? = null, val round: String? = null,
+    /** Its season (ESPN's year for it: an NFL season is the year it starts), and whether it's postseason. */
+    val season: Int? = null, val postseason: Boolean = false,
 ) {
     /** "NBA:401585601": a game's id is only unique within its league. */
     val key get() = "${league.name}:$id"
@@ -77,8 +85,14 @@ data class Scoreboard(val league: League, val day: String, val games: List<Game>
 
 // ---- pages (not saved: fetched each time they open)
 
-/** A table of stats: a heading, its column labels, and its rows (a name, maybe a player to open, and the values). */
-class StatTable(val title: String, val labels: List<String>, val rows: List<StatRow>)
+/** A player's matches (tennis), and whether there are more to ask for (Show More). */
+class Matches(val games: List<Game>, val more: Boolean)
+
+/**
+ * A table of stats: a heading, its column labels, and its rows (a name, maybe a player to open, and the values).
+ * [more]: the source has more rows than were asked for (a tennis career's older seasons): Show More asks for them.
+ */
+class StatTable(val title: String, val labels: List<String>, val rows: List<StatRow>, val more: Boolean = false)
 /** [image]: a logo or photo before the name (a standings row's team). */
 class StatRow(val name: String, val values: List<String>, val playerId: String? = null, val image: String? = null)
 
@@ -177,5 +191,10 @@ sealed interface Found {
     }
     class PlayerHit(val id: String, override val name: String, override val detail: String, override val image: String?, override val league: League) : Found {
         override val key get() = "P:${league.name}:$id"
+    }
+    /** A tournament: a tennis or golf event, a postseason, a cup. */
+    class TournamentHit(val ref: com.jlees.misports.catalog.TournamentRef) : Found {
+        override val name get() = ref.name; override val image: String? get() = null; override val league get() = ref.league
+        override val detail get() = ref.league.title; override val key get() = ref.key
     }
 }

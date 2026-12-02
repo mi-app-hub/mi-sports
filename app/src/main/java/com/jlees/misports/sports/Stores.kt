@@ -123,7 +123,7 @@ class ScoresStore(private val store: JsonStore, private val monthCache: JsonStor
 
     companion object {
         /** A league's day, fetched now (off the main thread; throws on failure, so the last good one stays). */
-        fun fetch(l: League, day: LocalDate) = Scoreboard(l, Espn.dayKey(day), Espn.scoreboard(l, day), System.currentTimeMillis())
+        fun fetch(l: League, day: LocalDate) = Scoreboard(l, Espn.dayKey(day), com.jlees.misports.catalog.Catalog.scoreboard(l, day), System.currentTimeMillis())
     }
 }
 
@@ -138,7 +138,10 @@ object SportsData {
         val settings: Settings get() = store.read("settings", Settings.serializer())?.sanitized() ?: Settings()
         init {
             Saved.dir = File(ctx.cacheDir, "answers").apply { mkdirs() }
+            // the records of every team, player and tournament seen (catalog/Entities.kt), kept between launches
+            com.jlees.misports.catalog.Catalog.store = com.jlees.misports.catalog.EntityStore(JsonStore(File(ctx.cacheDir, "entities"), cache = true)).also { it.load() }
             follows.load(); scores.load()
+            com.jlees.misports.data.Downloads.follow(settings)
         }
     }
 

@@ -36,6 +36,19 @@ enum class League(val sport: String, val slug: String, val short: String, val ti
     // ---- baseball
     @SerialName("mlb") MLB("baseball", "mlb", "MLB", "MLB", Kind.TEAMS, "sports_baseball"),
     @SerialName("cbase") CBASE("baseball", "college-baseball", "NCAABB", "College Baseball", Kind.TEAMS, "sports_baseball"),
+    // the minor leagues: not ESPN's at all, but MLB's Stats API's (league/Milb.kt; their slugs only keep them apart)
+    @SerialName("aaa") AAA("baseball", "milb-aaa", "AAA", "Triple-A", Kind.TEAMS, "sports_baseball"),
+    @SerialName("aa") AA("baseball", "milb-aa", "AA", "Double-A", Kind.TEAMS, "sports_baseball"),
+    @SerialName("higha") HIGH_A("baseball", "milb-higha", "High-A", "High-A", Kind.TEAMS, "sports_baseball"),
+    @SerialName("singlea") SINGLE_A("baseball", "milb-a", "Single-A", "Single-A", Kind.TEAMS, "sports_baseball"),
+    // the complex leagues (Arizona, Florida) and the Dominican Summer League
+    @SerialName("rookie") ROOKIE("baseball", "milb-rookie", "Rookie", "Rookie Ball", Kind.TEAMS, "sports_baseball"),
+    // the Arizona Fall League, the Caribbean's and Mexico's, Venezuela's and Australia's, October to February
+    @SerialName("winter") WINTER("baseball", "milb-winter", "Winter", "Winter Leagues", Kind.TEAMS, "sports_baseball"),
+    // the Atlantic League, American Association, Frontier and Pioneer Leagues, and the Mexican League
+    @SerialName("indy") INDEPENDENT("baseball", "milb-indy", "Indy", "Independent Leagues", Kind.TEAMS, "sports_baseball"),
+    // national teams: the World Baseball Classic and international tournaments
+    @SerialName("intlbase") INTL_BASEBALL("baseball", "milb-intl", "Intl", "International Baseball", Kind.TEAMS, "sports_baseball"),
 
     // ---- hockey
     @SerialName("nhl") NHL("hockey", "nhl", "NHL", "NHL", Kind.TEAMS, "sports_hockey"),
@@ -118,6 +131,24 @@ enum class League(val sport: String, val slug: String, val short: String, val ti
         ATP -> "Men's"
         FIBA -> "Men's & Women's"
         else -> null
+    }
+
+    /** A level of baseball in MLB's Stats API, where its data comes from instead of ESPN (league/Milb.kt). */
+    val mlbSportId: Int? get() = when (this) {
+        AAA -> 11; AA -> 12; HIGH_A -> 13; SINGLE_A -> 14; ROOKIE -> 16; WINTER -> 17; INDEPENDENT -> 23; INTL_BASEBALL -> 51; else -> null
+    }
+
+    /** Whether its whole season is one knockout competition (a cup), its games each in a round of it. */
+    val cup: Boolean get() = this in setOf(FACUP, UCL, UEL, UECL, WORLDCUP, FIBA, RUGBYWC)
+
+    /**
+     * How widely followed it is, for ordering what search finds when nothing better tells them apart: 0 the biggest
+     * leagues and tours, 1 the other professional ones, 2 college, development and the minor leagues.
+     */
+    val reach: Int get() = when (this) {
+        NFL, NBA, MLB, NHL, EPL, LALIGA, UCL, MLS, WORLDCUP, F1, PGA, ATP, WTA, UFC, CFB, MCBB -> 0
+        UFL, GLEAGUE, WCBB, CBASE, AAA, AA, HIGH_A, SINGLE_A, ROOKIE, WINTER, INDEPENDENT, MCHOCKEY, WCHOCKEY, WCVB, WCFH -> 2
+        else -> 1
     }
 
     /** Whether it has teams to follow (and team pages, rosters, standings). */

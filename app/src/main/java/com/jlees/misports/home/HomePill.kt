@@ -81,7 +81,7 @@ fun BoxScope.HomePill(vm: SportsViewModel, navDp: Float, imeDp: () -> Float, dra
     }.coerceIn(0f, 1f)
     val shake = shakeOffset(noMatch)
 
-    fun search() { menu = false; focusOnOpen = true; searching = true; vm.searchOpened = true }
+    fun search() { menu = false; focusOnOpen = true; searching = true }
     fun endSearch() { vm.query = ""; vm.search(""); searching = false; focus.clearFocus() }
     BackHandler(enabled = searching) { endSearch() }
     BackHandler(enabled = menu) { menu = false }

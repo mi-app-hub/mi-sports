@@ -57,7 +57,17 @@ fun parseScoreboard(root: JsonElement?, league: League): List<Game> {
 internal fun gamesOfEvent(e: JsonElement, league: League): List<Game> {
     val name = e["name"].str ?: e["shortName"].str
     return when (league.kind) {
-        Kind.TEAMS -> listOfNotNull(gameOf(e["competitions"][0] ?: return emptyList(), league, e["id"].str ?: return emptyList(), e["status"], null))
+        Kind.TEAMS -> listOfNotNull(gameOf(e["competitions"][0] ?: return emptyList(), league, e["id"].str ?: return emptyList(), e["status"], null)?.let { g ->
+            // the season it's in, and where a postseason game sits: from its season's slug where that names its round (a
+            // cup's "second-round", MLS's "eastern-conference-playoffs---round-one", college baseball's "super-regionals",
+            // whose notes are results: "SEA win series 2-0"), else from ESPN's note for it (its conference or region, its
+            // round). A postseason is ESPN's season type 3, or a season whose slug says it's one (MLS's, NWSL's)
+            val slug = e["season"]["slug"].str?.takeIf { it.isNotBlank() && !it.startsWith("regular") && it !in plainSeasons }
+            val (draw, round) = placeFromNote(if (slug != null) null else g.title, slug)
+            val post = e["season"]["type"].str == "3" || slug?.let { postSlug.containsMatchIn(it) } == true
+            g.copy(season = e["season"]["year"].str?.toIntOrNull(), postseason = post,
+                draw = draw.takeIf { post || league.cup }, round = round.takeIf { post || league.cup })
+        })
         Kind.MATCHES -> {
             val groups = e["groupings"].list
             val comps = if (groups.isNotEmpty()) groups.flatMap { g -> g["competitions"].list.map { it to g["grouping"]["displayName"].str } }
@@ -66,6 +76,9 @@ internal fun gamesOfEvent(e: JsonElement, league: League): List<Game> {
                 val kind = c["type"]["text"].str ?: group // "Men's Singles"; MMA's type is the weight class
                 val round = c["round"]["displayName"].str
                 gameOf(c, league, c["id"].str ?: return@mapNotNull null, e["status"], listOfNotNull(name, kind, round).joinToString(" · "))
+                    // qualifying as a draw of its own ("Men's Singles Qualifying"), so the main draw is the bracket
+                    ?.copy(eventId = e["id"].str, draw = if (round?.startsWith("Qualifying") == true) "$kind Qualifying".trim() else kind,
+                        round = round?.removePrefix("Qualifying ")?.replaceFirstChar { it.uppercase() })
             }
         }
         Kind.FIELD -> {
@@ -74,7 +87,7 @@ internal fun gamesOfEvent(e: JsonElement, league: League): List<Game> {
             val c = comps.firstOrNull { it["status"]["type"]["state"].str == "in" }
                 ?: comps.firstOrNull { it["status"]["type"]["state"].str == "pre" } ?: comps.lastOrNull() ?: return emptyList()
             val session = c["type"]["abbreviation"].str?.takeIf { comps.size > 1 }
-            listOfNotNull(gameOf(c, league, e["id"].str ?: return emptyList(), e["status"], listOfNotNull(name, session).joinToString(" · ")))
+            listOfNotNull(gameOf(c, league, e["id"].str ?: return emptyList(), e["status"], listOfNotNull(name, session).joinToString(" · "))?.copy(eventId = e["id"].str))
         }
     }
 }
@@ -84,7 +97,7 @@ internal fun gameOf(c: JsonElement, league: League, id: String, fallbackStatus: 
     val st = c["status"]?.takeIf { it["type"] != null } ?: fallbackStatus
     val type = st["type"]
     val state = when (type["state"].str) { "in" -> GameState.LIVE; "post" -> GameState.FINAL; else -> GameState.PRE }
-    var sides = c["competitors"].list.mapNotNull { sideOf(it, league.kind) }
+    var sides = c["competitors"].list.mapNotNull { sideOf(it, league) }
     if (league.kind == Kind.FIELD) sides = sides.sortedBy { it.place?.filter(Char::isDigit)?.toIntOrNull() ?: Int.MAX_VALUE }
     val odds = c["odds"][0]?.let { o ->
         listOfNotNull(o["details"].str?.let(::minus), o["overUnder"].str?.let { "O/U $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }
@@ -106,7 +119,8 @@ internal fun gameOf(c: JsonElement, league: League, id: String, fallbackStatus: 
 }
 
 /** One competitor: a team, a player, a pair (tennis doubles), or a golfer or driver with their place. */
-private fun sideOf(k: JsonElement, kind: Kind): Side? {
+private fun sideOf(k: JsonElement, league: League): Side? {
+    val kind = league.kind
     val t = k["team"]; val a = k["athlete"]; val r = k["roster"]
     val id = k["id"].str ?: t["id"].str ?: a["id"].str ?: return null
     val name = t["displayName"].str ?: a["displayName"].str ?: r["displayName"].str ?: return null
@@ -117,11 +131,16 @@ private fun sideOf(k: JsonElement, kind: Kind): Side? {
     return Side(
         id = id, name = name, short = short,
         abbrev = t["abbreviation"].str ?: a["shortName"].str?.substringAfterLast(' ') ?: short,
-        logo = logoOf(t) ?: a["headshot"]["href"].str ?: a["flag"]["href"].str ?: r["athletes"][0]["flag"]["href"].str,
+        // a player's photo: ESPN's tennis scoreboards name only their flag, so its usual place for the photo, the flag
+        // behind it for a player without one (a doubles pair keeps its flags)
+        logo = logoOf(t) ?: a["headshot"]["href"].str
+            // (the athlete's id is the competitor's: ESPN's athlete object has none)
+            ?: (a["id"].str ?: id.takeIf { a != null })?.let { withFallback(headshotUrl(league, it), a["flag"]["href"].str) } ?: r["athletes"][0]["flag"]["href"].str,
         score = scoreOf(k["score"]),
         winner = k["winner"].bool, home = k["homeAway"].str == "home",
         record = k["records"][0]["summary"].str ?: k["record"][0]["displayValue"].str,
         rank = (k["curatedRank"]["current"].num ?: k["rank"].num)?.toInt()?.takeIf { it in 1..50 },
+        seed = k["seed"].num?.toInt()?.takeIf { it in 1..128 } ?: (k["curatedRank"]["current"].num?.toInt()?.takeIf { kind == Kind.MATCHES && it in 1..64 }),
         sets = sets,
         periods = k["linescores"].list.takeIf { kind == Kind.TEAMS }?.mapNotNull { l -> l["displayValue"].str ?: l["value"].num?.toLong()?.toString() }.orEmpty(),
         place = if (kind != Kind.FIELD) null else k["status"]["position"]["displayName"].str ?: k["order"].num?.toInt()?.toString(),
@@ -251,7 +270,63 @@ fun parseStandings(text: String, league: League): List<StandingsGroup> {
  * one): its image server's folder for the sport (team sports by league: nba, wnba, college-football; the rest by sport:
  * soccer, tennis, golf, mma, racing's "rpm"). Where it has none, the image fails and the monogram shows, as before.
  */
+/**
+ * Where a game sits in a postseason or cup, from ESPN's note for it ([note]) or, failing that, its round's slug
+ * ([slug]: a cup's "second-round"): its draw (a conference, a region, or null for what has none) and its round.
+ * "NFC Wild Card Playoffs" → NFC, Wild Card; "East 1st Round - Game 6" → East, 1st Round; "NCAA Men's Basketball
+ * Championship - West Region - First Four" → West Region, First Four; "... - Final Four" → none, Final Four; "College
+ * Football Playoff Semifinal at the Peach Bowl" → College Football Playoff, Semifinal; "ALDS - Game 1" → AL, Division
+ * Series; a bowl's or a final's name → none, that name.
+ */
+fun placeFromNote(note: String?, slug: String? = null): Pair<String?, String?> {
+    val n = note?.replace(Regex(" - Game \\d+$"), "")?.trim()?.let(::unshouted) ?: return placeFromSlug(slug)
+    val parts = n.split(" - ")
+    if (parts.size >= 3) return parts[parts.size - 2] to parts.last()
+    if (parts.size == 2) return (if ("Championship" in parts[0] || "Tournament" in parts[0]) null else parts[0]) to parts[1]
+    Regex("^College Football Playoff (.+?)(?: at the .*| Presented by .*)?$").find(n)?.let { return "College Football Playoff" to it.groupValues[1].removeSuffix(" Game") }
+    Regex("^([AN]L)(DS|CS)$").find(n)?.let { return it.groupValues[1] to if (it.groupValues[2] == "DS") "Division Series" else "Championship Series" }
+    Regex("^(AFC|NFC|AL|NL|East|West|Eastern Conference|Western Conference|American League|National League) (.+)$").find(n)?.let {
+        return it.groupValues[1] to it.groupValues[2].removeSuffix(" Playoffs").removeSuffix(" Playoff").removeSuffix(" Series").ifBlank { it.groupValues[2] }
+    }
+    return null to n
+}
+
+/**
+ * An older season's note in capitals ("AFC WILD CARD PLAYOFF") as the newer ones are written: each word capitalised,
+ * the short ones (AFC, LII) kept as they are; one word (ALDS) left alone.
+ */
+private fun unshouted(note: String): String = if (note.any { it.isLowerCase() } || ' ' !in note) note else note.split(' ').joinToString(" ") { w ->
+    if (w.length <= 3 && w !in setOf("THE", "AND", "OF", "AT", "FOR")) w else w.lowercase().replaceFirstChar { it.uppercase() }
+}
+
+/** Season slugs that name no round: the leagues whose rounds are in their notes. */
+private val plainSeasons = setOf("post-season", "preseason", "off-season")
+/** A season slug that's a postseason's round. */
+private val postSlug = Regex("playoff|final|semi|regional|world-series|championship|mls-cup")
+
+/**
+ * A round from its season's slug: "second-round" → Second Round; a conference's ("eastern-conference-playoffs---round-one",
+ * or the other way round, "semi-finals---eastern-conf") → Eastern Conference, Round One; "playoffs---quarterfinals" →
+ * Quarterfinals.
+ */
+private fun placeFromSlug(slug: String?): Pair<String?, String?> {
+    if (slug.isNullOrBlank() || slug.startsWith("regular")) return null to null
+    fun words(s: String) = s.split('-').filter { it.isNotEmpty() }.joinToString(" ") { w -> if (w == "mls") "MLS" else w.replaceFirstChar { it.uppercase() } }
+    val parts = slug.split("---")
+    if (parts.size != 2) return null to words(slug)
+    val conf = parts.firstOrNull { "conf" in it }
+    val round = parts.firstOrNull { it != conf && it != "playoffs" } ?: parts.last()
+    return conf?.replace(Regex("-playoffs$"), "")?.replace(Regex("conf$"), "conference")?.let(::words) to words(round)
+}
+
+/**
+ * An image with another to show when it can't be had ([fallback]: a player's flag behind their photo): Logos tries each
+ * in turn. Kept in one string, so everything that holds an image address holds both.
+ */
+fun withFallback(image: String, fallback: String?): String = if (fallback.isNullOrBlank()) image else "$image\n$fallback"
+
 fun headshotUrl(league: League, id: String): String {
+    if (league.mlbSportId != null) return com.jlees.misports.league.Milb.headshot(id)
     val folder = when (league.sport) {
         "football", "basketball", "baseball", "hockey" -> league.slug
         "racing" -> "rpm"

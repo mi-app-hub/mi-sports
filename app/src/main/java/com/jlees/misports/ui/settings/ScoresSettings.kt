@@ -1,5 +1,5 @@
-// Settings › Scores (odds, how often live scores refresh) and Settings › Alerts (the live notification and the
-// notifications about your teams, and the background check they need).
+// Settings › Scores (odds) and Settings › Alerts (the live notification and the notifications about your teams). How
+// often scores refresh, and the background check, are Settings › Downloads (DownloadsSettings.kt).
 package com.jlees.misports.ui.settings
 
 import androidx.compose.runtime.Composable
@@ -10,9 +10,6 @@ import com.jlees.misports.live.rememberAlertAsk
 fun scoresSection(vm: SportsViewModel) = SettingsSection("scores", "Scores", "scoreboard", "How scores and odds appear", listOf(
     SettingsRow("Odds", "odds betting spread moneyline over under line gambling") {
         SwitchItem("percent", "Odds", "Show the betting line on games still to come", vm.settings.showOdds) { vm.updateSettings { copy(showOdds = it) } }
-    },
-    SettingsRow("Refresh", "refresh update live interval seconds often") {
-        ChoiceItem("update", "Refresh", "How often live scores update while you watch", vm.settings.refresh) { vm.updateSettings { copy(refresh = it) } }
     },
 ))
 
@@ -29,13 +26,6 @@ fun alertsSection(vm: SportsViewModel) = SettingsSection("alerts", "Alerts", "no
     },
     SettingsRow("Final Scores", "final result end game alerts") {
         AlertSwitch(vm, "emoji_events", "Final Scores", "The result when they finish", { finalAlerts }, alarms = false) { copy(finalAlerts = it) }
-    },
-    SettingsHeading("Background"),
-    SettingsRow("Background Updates", "background refresh widgets job battery") {
-        SwitchItem("sync", "Background Updates", "Keep widgets up to date while mi. Sports is closed", vm.settings.backgroundUpdates) { vm.updateSettings { copy(backgroundUpdates = it) } }
-    },
-    SettingsRow("Wi-Fi Only", "wifi wi-fi mobile data cellular metered") {
-        SwitchItem("wifi", "Wi-Fi Only", "Background updates wait for Wi-Fi", vm.settings.wifiOnly) { vm.updateSettings { copy(wifiOnly = it) } }
     },
 ))
 

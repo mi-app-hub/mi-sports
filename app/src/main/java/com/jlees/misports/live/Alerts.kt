@@ -120,6 +120,7 @@ object Alerts {
         // file (every followed league's days around today) needn't be rewritten each time; the app saves it on leaving too
         if (now - scoresWritten >= 10 * 60_000L) { d.scores.saver.writeNow(); scoresWritten = now }
         SportsData.trimCaches(ctx)
+        runCatching { com.jlees.misports.catalog.Catalog.store.save() }
         // the widgets drawn before the job ends (and before the next is booked below: booking a job under the ID that's
         // running stops it, and Android may then let the phone sleep before a redraw still going finishes)
         runCatching { Widgets.updateAll(ctx)?.get(30, java.util.concurrent.TimeUnit.SECONDS) }

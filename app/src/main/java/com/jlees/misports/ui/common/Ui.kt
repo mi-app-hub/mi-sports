@@ -166,6 +166,20 @@ val LocalListPan = compositionLocalOf { false }
 fun ListRowPan(content: @Composable () -> Unit) = CompositionLocalProvider(LocalPan provides LocalListPan.current, content = content)
 
 /**
+ * Android's "Remove animations" (animator scale 0): mi.'s own endless loops (panning text, the loading pulse, the
+ * walkthrough's fingertip) stop, as Compose's own animations already do (mi-brand §4 "Reduced motion"; mi-weather's).
+ */
+@Composable
+fun animationsOff(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return androidx.compose.runtime.remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+}
+
+/** Whether one-line text that doesn't fit pans here: where that's on ([LocalPan]), unless animations are off. */
+@Composable
+fun panning(): Boolean = LocalPan.current && !animationsOff()
+
+/**
  * One-line text that doesn't fit pans to show the rest instead of ending in "…": it waits at the start, slides slowly to
  * the end, carries on round to the start, and waits again. Text that fits stays still (nothing runs).
  */
@@ -192,7 +206,7 @@ fun Txt(
     pan: Boolean = true,
 ) {
     val fs = if (scaled) size * LocalUi.current.fontScale else size
-    val oneLine = maxLines == 1 && LocalPan.current && pan
+    val oneLine = maxLines == 1 && pan && panning()
     BasicText(
         text = text,
         modifier = if (oneLine) modifier.panIfLong() else modifier,

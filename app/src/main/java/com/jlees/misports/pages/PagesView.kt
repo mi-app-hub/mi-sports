@@ -33,6 +33,7 @@ fun pageTitle(vm: SportsViewModel, p: Page): String = when (p) {
     is Page.LeaguePage -> "League"
     is Page.TeamPage -> "Team"
     is Page.PlayerPage -> "Player"
+    is Page.TournamentPage -> "Tournament"
     // the game as a list has it, else as its own page loaded it (one opened from a game log or a notification has no
     // list behind it); the league's name only until then
     is Page.GamePage -> (vm.scores.boards.values.firstNotNullOfOrNull { b -> b.games.firstOrNull { it.id == p.id && it.league == p.league } } ?: p.seed)
@@ -76,6 +77,7 @@ private fun PageOrSearch(vm: SportsViewModel, p: Page, q: String) {
                 is Page.TeamPage -> TeamSearch(vm, p.team, q)
                 is Page.LeaguePage -> LeagueSearch(vm, p.league, q)
                 is Page.GamePage -> GameSearch(vm, p.league, p.id, p.seed, q)
+                is Page.TournamentPage -> TournamentSearch(vm, p.ref, q)
                 Page.Following -> FollowingSearch(vm, q)
                 Page.Leagues -> LeaguesSearch(vm, q)
                 Page.Search -> EverythingSearch(vm, q)
@@ -91,6 +93,7 @@ private fun PageContent(vm: SportsViewModel, p: Page) = when (p) {
     is Page.TeamPage -> TeamPage(vm, p.team)
     is Page.PlayerPage -> PlayerPage(vm, p.league, p.id)
     is Page.GamePage -> GamePage(vm, p.league, p.id, p.seed)
+    is Page.TournamentPage -> TournamentPage(vm, p.ref)
 }
 
 /**
@@ -236,7 +239,8 @@ private fun Leagues(vm: SportsViewModel) {
 
 /** A team or player found by search: their logo or photo, name, and where they play. */
 @Composable
-fun FoundRow(vm: SportsViewModel, f: Found) = FollowRow(f.image, f.name, f.detail, round = f is Found.PlayerHit, onClick = { vm.open(f) }) {
-    // followed right from the results, as from a list of what you follow
-    FollowStar(vm.isFollowed(f), f.name) { vm.toggleFollow(f) }
+fun FoundRow(vm: SportsViewModel, f: Found) {
+    // a tournament: its trophy and league (nothing to follow); a team or player, followed right from the results
+    if (f is Found.TournamentHit) Box(Modifier.listRow()) { Item("emoji_events", f.name, f.detail, onClick = { vm.open(f) }) }
+    else FollowRow(f.image, f.name, f.detail, round = f is Found.PlayerHit, onClick = { vm.open(f) }) { FollowStar(vm.isFollowed(f), f.name) { vm.toggleFollow(f) } }
 }
