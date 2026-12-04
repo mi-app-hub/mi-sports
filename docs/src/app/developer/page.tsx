@@ -15,11 +15,12 @@ const PROJECT_STRUCTURE = `
 │       ├── java/com/jlees/misports/
 │       │   ├── MainActivity.kt      # Edge-to-edge host; opens games from notifications and widgets
 │       │   ├── SportsViewModel.kt   # UI state (timeline months, chip, sheets, pages), live refresh, follows, pins
+│       │   ├── catalog/             # The one way data is fetched: sources, records of every team, player and tournament, brackets
 │       │   ├── sports/              # Models, ESPN reading (pure), score rules (pure), stores, logos
-│       │   ├── league/              # MLB, NHL, OpenF1, Jolpica and Sleeper: each where it beats ESPN
+│       │   ├── league/              # MLB Stats (the minor leagues and more), NHL, OpenF1, Jolpica and Sleeper
 │       │   ├── home/                # The timeline, the calendar, match rows, the main bar
-│       │   ├── pages/               # Following, leagues, teams, players, games
-│       │   ├── live/                # Notifications, the background check and alarms, the live notification
+│       │   ├── pages/               # Following, leagues, teams, players, games, tournaments
+│       │   ├── live/                # Notifications, the background check and alarms, the live notification, Score Delay
 │       │   ├── widgets/             # Following, Team, Player, League (scrolling), Standings
 │       │   ├── onboarding/          # The gesture walkthrough
 │       │   ├── update/              # GitHub release checks and installs, What's New

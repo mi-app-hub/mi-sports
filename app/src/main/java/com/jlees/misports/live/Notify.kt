@@ -24,6 +24,7 @@ import com.jlees.misports.SportsViewModel
 import com.jlees.misports.sports.Game
 import com.jlees.misports.sports.GameState
 import com.jlees.misports.sports.Moment
+import com.jlees.misports.sports.matchup
 import com.jlees.misports.sports.scoreText
 import com.jlees.misports.sports.statusWithDay
 
@@ -61,14 +62,15 @@ object Notify {
      * it starts: where to watch, the odds, where it's played). Left-aligned, as notifications read; the title and text
      * stay set for the lock screen, screen readers and anything that can't show the drawing.
      */
-    fun live(ctx: Context, g: Game, unpin: PendingIntent, awayLogo: android.graphics.Bitmap? = null, homeLogo: android.graphics.Bitmap? = null): android.app.Notification {
-        val status = statusWithDay(g, java.time.ZoneId.systemDefault(), android.text.format.DateFormat.is24HourFormat(ctx), java.time.LocalDate.now())
+    fun live(ctx: Context, g: Game, unpin: PendingIntent, awayLogo: android.graphics.Bitmap? = null, homeLogo: android.graphics.Bitmap? = null, held: String? = null): android.app.Notification {
+        // [held]: Score Delay has nothing old enough to show yet: the teams, with "Score in 4 min" in place of the score
+        val status = held ?: statusWithDay(g, java.time.ZoneId.systemDefault(), android.text.format.DateFormat.is24HourFormat(ctx), java.time.LocalDate.now())
             .let { if (g.state == GameState.PRE) "Starts $it" else it }
         val b = android.app.Notification.Builder(ctx, LIVE)
             // the league's sport (a football, a tennis ball), not a generic mark
             .setSmallIcon(com.jlees.misports.ui.common.SymbolRes[g.league.icon] ?: R.drawable.sym_scoreboard)
-            .setContentTitle(scoreText(g))
-            .setContentText(listOfNotNull(status, g.situation).joinToString(" · "))
+            .setContentTitle(if (held != null) matchup(g) else scoreText(g))
+            .setContentText(if (held != null) held else listOfNotNull(status, g.situation).joinToString(" · "))
             .setSubText(g.league.short)
             .setContentIntent(openGame(ctx, g))
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setLocalOnly(true)
@@ -77,7 +79,7 @@ object Notify {
             .addAction(android.app.Notification.Action.Builder(null, "Unpin", unpin).build())
         val away = g.away; val home = g.home
         if (away != null && home != null) {
-            val pre = g.state == GameState.PRE
+            val pre = g.state == GameState.PRE || held != null
             val G = android.view.View.GONE; val V = android.view.View.VISIBLE
             // folded: the logos and the score; a side without a logo shows its abbreviation instead
             val small = android.widget.RemoteViews(ctx.packageName, R.layout.notification_live).apply {
@@ -93,6 +95,7 @@ object Notify {
             // opened: each side's row (logo, name over record, the ball, score), the clock, and what's happening or,
             // before it starts, where to watch, the odds and where it's played
             val detail = when {
+                held != null -> null
                 g.state == GameState.LIVE -> g.situation
                 pre -> listOfNotNull(g.tv?.let { "On $it" }, g.odds, g.venue).joinToString(" · ").ifEmpty { null }
                 else -> g.title
@@ -104,8 +107,8 @@ object Notify {
                 setTextViewText(R.id.home_name, home.name)
                 if (away.record != null) setTextViewText(R.id.away_record, away.record) else setViewVisibility(R.id.away_record, G)
                 if (home.record != null) setTextViewText(R.id.home_record, home.record) else setViewVisibility(R.id.home_record, G)
-                if (g.state == GameState.LIVE && g.possession == away.id) setViewVisibility(R.id.away_ball, V)
-                if (g.state == GameState.LIVE && g.possession == home.id) setViewVisibility(R.id.home_ball, V)
+                if (held == null && g.state == GameState.LIVE && g.possession == away.id) setViewVisibility(R.id.away_ball, V)
+                if (held == null && g.state == GameState.LIVE && g.possession == home.id) setViewVisibility(R.id.home_ball, V)
                 setTextViewText(R.id.away_score, if (pre) "" else away.score ?: "0")
                 setTextViewText(R.id.home_score, if (pre) "" else home.score ?: "0")
                 setTextViewText(R.id.status, status)
@@ -122,14 +125,16 @@ object Notify {
     private const val LIVE_GROUP = "live_games"
 
     /** Over the live games when two or more are up: "3 games on", each score a line ("KC 21, BUF 17 · Q3 4:12"). */
-    fun liveSummary(ctx: Context, games: List<Game>): android.app.Notification {
+    fun liveSummary(ctx: Context, games: List<Pair<Game, String?>>): android.app.Notification {
         val title = "${games.size} games on"
         val style = android.app.Notification.InboxStyle().setBigContentTitle(title)
-        games.forEach { style.addLine("${scoreText(it)} · ${it.status}") }
+        // (a game held back by Score Delay: its teams and when its score comes, never the score)
+        fun line(g: Game, held: String?) = if (held != null) "${matchup(g, abbrev = true)} · $held" else "${scoreText(g)} · ${g.status}"
+        games.forEach { (g, held) -> style.addLine(line(g, held)) }
         return android.app.Notification.Builder(ctx, LIVE)
             .setSmallIcon(R.drawable.sym_scoreboard)
             .setContentTitle(title)
-            .setContentText(games.joinToString(" · ") { scoreText(it) })
+            .setContentText(games.joinToString(" · ") { (g, held) -> if (held != null) matchup(g, abbrev = true) else scoreText(g) })
             .setStyle(style)
             .setGroup(LIVE_GROUP).setGroupSummary(true)
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setLocalOnly(true)

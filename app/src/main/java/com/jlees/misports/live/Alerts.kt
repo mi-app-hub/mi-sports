@@ -101,9 +101,10 @@ object Alerts {
                 pinnedGames += fresh.games.filter { pins.shows(it) }
                 for (g in fresh.games.filter { follows.mine(it) }) {
                     mine += g
+                    // (held back by Score Delay, when there's one: DelayedAlerts)
                     if (s.finalAlerts) moments(before?.games?.firstOrNull { it.id == g.id }, g, false)
                         .filter { it.kind == MomentKind.FINAL }
-                        .forEach { m -> if (once(ctx, "final:${g.id}")) Notify.post(ctx, Notify.FINALS, g, m, "final") }
+                        .forEach { m -> if (once(ctx, "final:${g.id}")) DelayedAlerts.post(ctx, Notify.FINALS, g, m, "final", scoreDelayFor(g, follows, s.scoreDelay, s.scoreDelays)) }
                 }
             }
         }
@@ -111,11 +112,14 @@ object Alerts {
             val at = clock(g.start, java.time.ZoneId.systemDefault(), android.text.format.DateFormat.is24HourFormat(ctx))
             if (once(ctx, "start:${g.id}")) Notify.post(ctx, Notify.STARTING, g, Moment(MomentKind.STARTED, g.id, matchup(g), "Starts at $at"), "start")
         }
-        // the live notification: for your games with Live Notification or Big Moments on, and for pinned things' games
+        // the live notification: for your games with Live Notification or Big Moments on, and for pinned things' games;
+        // started again if it's running, else by its alarm set for now (liveStart: Android won't let this check start it)
         val live = (if (s.liveNotification || s.bigMoments) mine else emptyList()) + pinnedGames
-        if (live.any { watch(it, now) == Watch.NOW }) LiveService.startAuto(ctx)
-        fun next(games: List<Game>) = games.filter { it.state == GameState.PRE && it.start > now }.minOfOrNull { it.start }
-        scheduleAlarms(ctx, s, next(mine), next(live))
+        val start = liveStart(live, now, LiveService.running, unpinned(ctx))
+        if (start.startNow) runCatching { LiveService.startAuto(ctx) }
+        scheduleAlarms(ctx, s, mine.filter { it.state == GameState.PRE && it.start > now }.minOfOrNull { it.start }, start.alarmAt)
+        // held-back alerts whose alarm was missed (DelayedAlerts)
+        runCatching { DelayedAlerts.deliverDue(ctx) }
         // saved for the next launch at most every 10 minutes: while a widget's game is on this runs every minute, and the
         // file (every followed league's days around today) needn't be rewritten each time; the app saves it on leaving too
         if (now - scoresWritten >= 10 * 60_000L) { d.scores.saver.writeNow(); scoresWritten = now }
@@ -191,7 +195,7 @@ object Alerts {
         if (nextLive != null) alarm(ctx, ACTION_START, nextLive)
     }
 
-    private fun alarm(ctx: Context, action: String, at: Long) {
+    internal fun alarm(ctx: Context, action: String, at: Long) {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = alarmIntent(ctx, action)
         val time = maxOf(at, System.currentTimeMillis() + 1_000)
@@ -211,6 +215,8 @@ object Alerts {
     const val ACTION_SOON = "com.jlees.misports.SOON"
     const val ACTION_START = "com.jlees.misports.START"
     const val ACTION_PINNED = "com.jlees.misports.PINNED"
+    /** Alerts held back by Score Delay whose time has come (DelayedAlerts). */
+    const val ACTION_DELIVER = "com.jlees.misports.DELIVER"
 
     // ---- each alert once: the games already announced (newest 300 kept)
 
@@ -245,6 +251,7 @@ class AlarmReceiver : BroadcastReceiver() {
         Thread {
             runCatching {
                 when (intent.action) {
+                    Alerts.ACTION_DELIVER -> { DelayedAlerts.deliverDue(app); return@runCatching }
                     Alerts.ACTION_PINNED -> Alerts.duePins(app).forEach { LiveService.pinNow(app, it.league, it.id) }
                     Alerts.ACTION_START -> SportsData.get(app).let { d -> if (d.settings.liveNotification || d.settings.bigMoments || !d.follows.pins.isEmpty) LiveService.startAuto(app) }
                 }
@@ -267,6 +274,8 @@ class BootReceiver : BroadcastReceiver() {
         Thread {
             runCatching {
                 Alerts.schedule(app, SportsData.get(app).settings)
+                // alerts Score Delay was holding back: their alarm went with the restart (posted if due, else set again)
+                DelayedAlerts.deliverDue(app)
                 // pins due now come up (where Android allows it from here); the next one's alarm is set again
                 Alerts.duePins(app).forEach { LiveService.pinNow(app, it.league, it.id) }
             }

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.rememberSliderState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,7 +25,10 @@ class SettingsRow(val label: String, val keywords: String = "", val header: Bool
 fun SettingsHeading(label: String) = SettingsRow(label, header = true) {}
 
 /** A row of a section with the heading it sits under (null before any) and its place in its block. */
-internal class PlacedRow(val row: SettingsRow, val heading: String?, val index: Int, val count: Int)
+internal class PlacedRow(val row: SettingsRow, val heading: String?, val index: Int, val count: Int) {
+    /** Its list key on page [page]: a heading apart from a row of the same name under it ("Score Delay" over "Score Delay"). */
+    fun key(page: String) = "$page:$heading:${if (row.header) "#" else ""}${row.label}"
+}
 
 /** [rows] split into their headings' blocks; heading rows come through with index 0 / count 0. */
 internal fun placeRows(rows: List<SettingsRow>): List<PlacedRow> {
@@ -41,6 +46,12 @@ internal fun placeRows(rows: List<SettingsRow>): List<PlacedRow> {
 /** A section: its own page from the main list ([summary] says what's in it). */
 class SettingsSection(val id: String, val title: String, val icon: String, val summary: String, val rows: List<SettingsRow>)
 
+/** A full page opened from a row of a section (as mi-browser's): its own top bar, over the section; Back returns to it. */
+class SettingsSubPage(val id: String, val title: String, val icon: String, val content: @Composable () -> Unit)
+
+/** Opens a [SettingsSubPage]; provided by SettingsView to the rows it shows (Back and its arrow close it). */
+val LocalSettingsNav = androidx.compose.runtime.staticCompositionLocalOf<(SettingsSubPage) -> Unit> { {} }
+
 // ---------------------------------------------------------------- row building blocks
 
 /**
@@ -51,6 +62,8 @@ class SettingsSection(val id: String, val title: String, val icon: String, val s
 fun Item(
     icon: String, title: String, subtitle: String? = null, danger: Boolean = false,
     onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, below: (@Composable () -> Unit)? = null,
+    /** In place of the icon's circle: the item's own picture (a team's logo, a player's photo), 40dp. */
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val ui = LocalUi.current
     Column(Modifier.fillMaxWidth()) {
@@ -59,7 +72,8 @@ fun Item(
                 .heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
+            if (leading != null) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { leading() }
+            else Box(
                 Modifier.size(40.dp).clip(CircleShape).background(if (danger) ui.cs.errorContainer else ui.cs.secondaryContainer),
                 contentAlignment = Alignment.Center,
             ) { Sym(icon, 22f, if (danger) ui.cs.onErrorContainer else ui.cs.onSecondaryContainer) }
@@ -101,6 +115,25 @@ fun SliderItem(icon: String, title: String, subtitle: String?, value: Float, min
             Slider(state, onValueChange = { onChange(Math.round(it * 10f) / 10f) })
         },
     )
+}
+
+/** A whole-number slider in [range], its value shown at the end in words ([label]: "Off", "5 min"). */
+@Composable
+fun StepSliderItem(icon: String, title: String, subtitle: String?, value: Int, range: IntRange, label: (Int) -> String, onChange: (Int) -> Unit) {
+    val ui = LocalUi.current
+    Item(
+        icon, title, subtitle,
+        trailing = { Txt(label(value), 14f, ui.cs.onSurfaceVariant, ui.bold, scaled = false) },
+        below = { StepSlider(value, range, label, onChange) },
+    )
+}
+
+/** The slider alone (a step per whole number in [range]), for rows that build their own layout; screen readers say [label]. */
+@Composable
+fun StepSlider(value: Int, range: IntRange, label: (Int) -> String, onChange: (Int) -> Unit) {
+    val state = rememberSliderState(value.toFloat(), range.last - range.first - 1, trackRange = range.first.toFloat()..range.last.toFloat())
+    state.value = value.toFloat() // follows the setting (a reset, a restore)
+    Slider(state, modifier = Modifier.semantics { stateDescription = label(value) }, onValueChange = { onChange(Math.round(it)) })
 }
 
 /** A row that opens a short list of options under itself (search engine, shortcut action, clear history). */

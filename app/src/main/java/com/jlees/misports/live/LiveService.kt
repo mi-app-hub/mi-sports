@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import com.jlees.misports.R
+import com.jlees.misports.data.MAX_SCORE_DELAY
 import com.jlees.misports.sports.*
 import com.jlees.misports.widgets.Widgets
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -50,6 +51,8 @@ class LiveService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() { super.onCreate(); running = true }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // foreground at once, as Android requires, with a placeholder until the first score arrives; refused (Android 15's
         // daily limit used up, or a start from the background it didn't allow), there's nothing to show: stop
@@ -78,6 +81,8 @@ class LiveService : Service() {
         // what was unpinned in the last day stays unpinned (the notification may have stopped and started since)
         dismissed += withContext(Dispatchers.IO) { Alerts.unpinned(this@LiveService) }
         val before = HashMap<String, Game>()
+        // each game's looks in the last minutes (when, and the game): Score Delay shows one from that long ago
+        val seen = HashMap<String, ArrayDeque<Pair<Long, Game>>>()
         while (scope.isActive) {
             val s = withContext(Dispatchers.IO) { d.settings }
             val follows = d.follows.all
@@ -99,29 +104,50 @@ class LiveService : Service() {
                 val key = g.key
                 key !in dismissed && (key in pinned || pins.shows(g) || (auto && (s.liveNotification || s.bigMoments) && follows.mine(g))) && watch(g, now) != Watch.LATER
             }.distinctBy { it.id }
+            // what each game's notification shows (as it stood Score Delay ago, or held back), and the games still showing
+            val views = HashMap<String, Pair<Game, String?>>()
+            val showing = HashSet<String>()
             for (g in tracked) {
                 val key = g.key
                 val mine = follows.mine(g)
+                val delay = scoreDelayFor(g, follows, s.scoreDelay, s.scoreDelays)
+                val looks = seen.getOrPut(key) { ArrayDeque() }.apply {
+                    addLast(now to g)
+                    while (size > 1 && first().first < now - (MAX_SCORE_DELAY + 2) * 60_000L) removeFirst()
+                }
+                val look = delayedLook(looks.toList(), now, delay * 60_000L)
+                // the alerts, seen now, posted once their delay has passed (DelayedAlerts)
                 if (s.bigMoments && mine) moments(before[key], g, true).filter { it.kind != MomentKind.FINAL && it.kind != MomentKind.STARTED }
-                    .forEach { Notify.post(this, Notify.MOMENTS, g, it, "moment") }
-                if (watch(g, now) == Watch.DONE) {
-                    if (g.state == GameState.FINAL && s.finalAlerts && mine && withContext(Dispatchers.IO) { Alerts.once(this@LiveService, "final:${g.id}") })
-                        moments(before[key] ?: g.copy(state = GameState.LIVE), g, false).firstOrNull()?.let { Notify.post(this, Notify.FINALS, g, it, "final") }
+                    .forEach { DelayedAlerts.post(this, Notify.MOMENTS, g, it, "moment", delay) }
+                if (watch(g, now) == Watch.DONE && g.state == GameState.FINAL && s.finalAlerts && mine && withContext(Dispatchers.IO) { Alerts.once(this@LiveService, "final:${g.id}") })
+                    moments(before[key] ?: g.copy(state = GameState.LIVE), g, false).firstOrNull()?.let { DelayedAlerts.post(this, Notify.FINALS, g, it, "final", delay) }
+                // over, and over as shown too: with a delay the notification runs on until its delayed game ends
+                if (watch(g, now) == Watch.DONE && look.over) {
                     pinned -= key; cancel(key)
-                } else if (key in pinned || pinnedByItself(g, follows, pins, s.liveNotification)) notifyLive(g, key)
+                } else {
+                    showing += key
+                    if (key in pinned || pinnedByItself(g, follows, pins, s.liveNotification)) {
+                        // (nothing seen that long ago yet, pinned partway through: the teams, and when the score comes)
+                        val view = look.view ?: g
+                        views[key] = view to look.held
+                        notifyLive(view, key, look.held)
+                    }
+                }
                 before[key] = g
             }
-            // a pin whose game can't be found, or that's over, goes
-            pinned.retainAll(tracked.filter { watch(it, now) != Watch.DONE }.map { it.key }.toSet())
+            // a pin whose game can't be found, or that's over (as shown), goes
+            pinned.retainAll(showing)
             // two or more up: one group in the shade, under a summary ("3 games on")
-            val up = tracked.filter { it.key in shown }
+            val up = tracked.filter { it.key in shown }.mapNotNull { views[it.key] }
             if (up.size >= 2) getSystemService(NotificationManager::class.java).notify(SUMMARY_ID, Notify.liveSummary(this, up))
             else getSystemService(NotificationManager::class.java).cancel(SUMMARY_ID)
             publish()
             Widgets.updateAll(this)
             // nothing left to watch: stop (the next game's alarm starts it again)
-            if (pinned.isEmpty() && tracked.none { watch(it, now) == Watch.NOW && it.key !in dismissed }) break
-            withTimeoutOrNull(if (tracked.any { it.state == GameState.LIVE }) 60_000L else 120_000L) { wake.receive() }
+            withContext(Dispatchers.IO) { runCatching { DelayedAlerts.deliverDue(this@LiveService) } }
+            // (a game that's over still showing, held back by Score Delay, keeps it going until it's shown ending)
+            if (pinned.isEmpty() && tracked.none { (watch(it, now) == Watch.NOW || it.key in showing && it.key in shown) && it.key !in dismissed }) break
+            withTimeoutOrNull(liveCheckMs(tracked, views.values.map { it.first })) { wake.receive() }
         }
         withContext(Dispatchers.IO) { d.scores.saver.writeNow() }
         getSystemService(NotificationManager::class.java).cancel(SUMMARY_ID)
@@ -129,11 +155,11 @@ class LiveService : Service() {
         stopSelf()
     }
 
-    private suspend fun notifyLive(g: Game, key: String) {
+    private suspend fun notifyLive(g: Game, key: String, held: String? = null) {
         val unpin = PendingIntent.getService(this, key.hashCode(), Intent(this, LiveService::class.java).setAction(UNPIN).putExtra("key", key), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // the two logos (from memory or the cache folder after the first time; fetched off the main thread)
         val (awayLogo, homeLogo) = withContext(Dispatchers.IO) { Logos.load(this@LiveService, g.away?.logo, 128) to Logos.load(this@LiveService, g.home?.logo, 128) }
-        val n = Notify.live(this, g, unpin, awayLogo, homeLogo)
+        val n = Notify.live(this, g, unpin, awayLogo, homeLogo, held)
         // the first game's notification is the service's own; any others sit beside it
         if (shown.isEmpty() || shown.first() == key) { if (!startInForeground(n, key.hashCode())) { stopSelf(); return } } else getSystemService(NotificationManager::class.java).notify(key.hashCode(), n)
         if (shown.add(key) && shown.size == 1) getSystemService(NotificationManager::class.java).cancel(PLACEHOLDER_ID)
@@ -161,6 +187,7 @@ class LiveService : Service() {
         nm.cancel(SUMMARY_ID); nm.cancel(PLACEHOLDER_ID)
         shown.clear()
         PinnedGames.now = emptySet()
+        running = false
         super.onDestroy()
     }
 
@@ -174,6 +201,9 @@ class LiveService : Service() {
     private fun publish() { PinnedGames.now = pinned + shown; PinnedGames.dismissed = PinnedGames.dismissed + dismissed }
 
     companion object {
+        /** It's on (this process): the background check then starts it again itself, never by an alarm (liveStart). */
+        @Volatile var running = false
+            private set
         private const val PIN = "pin"
         private const val UNPIN = "unpin"
         private const val AUTO = "auto"

@@ -48,13 +48,28 @@ fun SettingsView(vm: SportsViewModel) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf<Pair<String?, String>?>(null) } // a search result opened: (heading, label)
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    BackHandler(enabled = openId != null) { openId = null }
+    var subPage by remember { mutableStateOf<SettingsSubPage?>(null) } // a full page opened from a row of the section
+    // pages opened so far, by id: a page sliding away after Back is still drawn as itself
+    val subPages = remember { mutableMapOf<String, SettingsSubPage>() }
+    val nav: (SettingsSubPage) -> Unit = remember { { subPages[it.id] = it; subPage = it } }
+    BackHandler(enabled = openId != null || subPage != null) { if (subPage != null) subPage = null else openId = null }
     val sheetBg = ui.cs.surfaceContainerLow
 
     @Composable
-    fun Page(pageId: String?) {
+    fun Page(state: Pair<String?, String?>) {
+        val (pageId, subId) = state
         val page = groups.firstOrNull { it.id == pageId }
-        if (page == null) TopBarOver(sheetBg, bar = {}) { top ->
+        val sub = subId?.let { subPages[it] }
+        if (sub != null) TopBarOver(sheetBg, bar = {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { subPage = null }) { Sym("arrow_back", 24f, ui.cs.onSurface, label = "Back") }
+                Sym(sub.icon, 22f, ui.cs.primary, Modifier.padding(start = 4.dp, end = 10.dp))
+                Txt(sub.title, 22f, ui.cs.onSurface, ui.bold, maxLines = 1)
+            }
+        }) { top ->
+            // no room kept for the Pill here: the page's list scrolls on behind it and leaves the room at its end
+            CompositionLocalProvider(LocalSettingsNav provides nav) { Box(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = top)) { sub.content() } }
+        } else if (page == null) TopBarOver(sheetBg, bar = {}) { top ->
             LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top, bottom = sheetPillSpace())) {
                 if (q.isEmpty()) {
                     headings.forEach { (title, sections) ->
@@ -67,7 +82,7 @@ fun SettingsView(vm: SportsViewModel) {
                     if (visible.isEmpty()) item(key = "empty") { EmptyState("search", "No settings match \"$search\"", top = 60.dp) }
                     visible.forEach { (g, hits) ->
                         item(key = "h:${g.id}") { SectionHeader(g.icon, g.title) }
-                        itemsIndexed(hits, key = { _, p -> "${g.id}:${p.heading}:${p.row.label}" }) { i, p ->
+                        itemsIndexed(hits, key = { _, p -> p.key(g.id) }) { i, p ->
                             Box(Modifier.animateItem().segment(i, hits.size)) {
                                 Item(g.icon, p.row.label, p.heading, onClick = { focusManager.clearFocus(); found = p.heading to p.row.label; openId = g.id }, trailing = { Sym("chevron_right", 22f, ui.cs.onSurfaceVariant) })
                             }
@@ -99,11 +114,13 @@ fun SettingsView(vm: SportsViewModel) {
                 found = null
             }
             LazyColumn(Modifier.fillMaxSize(), state = pageList, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top, bottom = sheetPillSpace())) {
-                itemsIndexed(placed, key = { _, p -> "${page.id}:${p.heading}:${p.row.label}" }) { i, p ->
+                itemsIndexed(placed, key = { _, p -> p.key(page.id) }) { i, p ->
                     if (p.row.header) SectionHeader(null, p.row.label)
-                    else Box(Modifier.segment(p.index, p.count).then(
-                        if (i == target) Modifier.drawWithContent { drawContent(); drawRect(ui.cs.primary.copy(alpha = 0.18f * flash.value)) } else Modifier,
-                    )) { p.row.content() }
+                    else CompositionLocalProvider(LocalSettingsNav provides nav) {
+                        Box(Modifier.segment(p.index, p.count).then(
+                            if (i == target) Modifier.drawWithContent { drawContent(); drawRect(ui.cs.primary.copy(alpha = 0.18f * flash.value)) } else Modifier,
+                        )) { p.row.content() }
+                    }
                 }
             }
         }
@@ -111,7 +128,11 @@ fun SettingsView(vm: SportsViewModel) {
 
     Box(Modifier.fillMaxSize()) {
         // a section over the main page; swiping the search Pill right inside one goes up a level, following the finger
-        SwipeBackStack(openId, if (openId == null) 0 else 1, canBack = openId != null, below = null, onBack = { openId = null }) { id, _ -> Page(id) }
-        SheetSearchPill(search, { vm.settingsSearch = it; if (it.isNotEmpty()) openId = null })
+        // (a page opened from a section's row sits one level deeper: back from it returns to the section)
+        val state = openId to subPage?.id
+        val depth = (if (openId != null) 1 else 0) + (if (subPage != null) 1 else 0)
+        SwipeBackStack(state, depth, canBack = depth > 0, below = if (subPage != null) openId to null else null to null,
+            onBack = { if (subPage != null) subPage = null else openId = null }) { s, _ -> Page(s) }
+        SheetSearchPill(search, { vm.settingsSearch = it; if (it.isNotEmpty()) { subPage = null; openId = null } })
     }
 }

@@ -73,6 +73,7 @@ val SymbolRes: Map<String, Int> = mapOf(
     "star_fill" to R.drawable.sym_star_fill,
     "sync" to R.drawable.sym_sync,
     "today" to R.drawable.sym_today,
+    "timer" to R.drawable.sym_timer,
     "toolbar" to R.drawable.sym_toolbar,
     "update" to R.drawable.sym_update,
     "upload" to R.drawable.sym_upload,

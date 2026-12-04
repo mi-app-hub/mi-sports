@@ -130,6 +130,38 @@ export default function Home() {
           glowColor="pink"
         />
 
+        <FeatureDetail
+          image="/images/tournament.jpg"
+          tag="Tournaments"
+          tagColor="text-primary bg-primary-container border-primary/20"
+          title="Every bracket, every round."
+          description="Search any playoff, cup or event, from the Super Bowl and March Madness to Wimbledon and the World Cup, and follow it as a bracket: lines join each matchup to the next, and the round names stay at the top as you scroll. This season and last come first, with every season before a tap away."
+          bullets={[
+            "Postseasons, cups, tennis, golf, races and fights",
+            "Seeds, series scores and every game",
+            "Past seasons, some back to 1970",
+            "Linked from every game it's part of"
+          ]}
+          imageSide="right"
+          glowColor="blue"
+        />
+
+        <FeatureDetail
+          image="/images/delay.jpg"
+          tag="Score Delay"
+          tagColor="text-primary bg-primary-container border-primary/20"
+          title="No spoilers on a stream that runs behind."
+          description="Score Delay holds scores back in your notifications by up to 10 minutes, so a goal or a final score never arrives before your stream shows it. The live notification shows the game as it stood that long ago, and the app itself always has the real score."
+          bullets={[
+            "Big Moments, Final Scores and the live notification",
+            "Off, or 1 to 10 minutes",
+            "A delay of its own for any team, player or league",
+            "The longer delay wins when two of yours meet"
+          ]}
+          imageSide="left"
+          glowColor="orange"
+        />
+
         <Leagues />
 
       </div>

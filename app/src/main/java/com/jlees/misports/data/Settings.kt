@@ -74,6 +74,13 @@ data class Settings(
     val startAlerts: Boolean = false,
     /** Every score and lead change in your teams' games, while they're on. */
     val bigMoments: Boolean = false,
+    /**
+     * Minutes scores are held back in notifications (Big Moments, Final Scores, the live notification), so they don't
+     * spoil a stream that runs behind; 0: off. Settings › Alerts › Score Delay.
+     */
+    val scoreDelay: Int = 0,
+    /** Delays of their own, overriding [scoreDelay]: minutes by `delayKey` (a team, player or league). */
+    val scoreDelays: Map<String, Int> = emptyMap(),
     // ---- Downloads (everything mi. Sports fetches without being asked: each can be turned off)
     /** Checking your teams' games about every 15 minutes while mi. Sports is closed (for alerts and widgets), and the widgets redrawn on leaving. */
     val backgroundUpdates: Boolean = true,
@@ -106,6 +113,8 @@ data class Settings(
     fun sanitized() = copy(
         cornerRadius = cornerRadius.takeIf { it in listOf(0, 12, 28) } ?: 28,
         fontScale = fontScale.coerceIn(0.8f, 1.2f),
+        scoreDelay = scoreDelay.coerceIn(0, MAX_SCORE_DELAY),
+        scoreDelays = scoreDelays.mapValues { it.value.coerceIn(0, MAX_SCORE_DELAY) },
     )
 }
 
@@ -121,6 +130,9 @@ fun Settings.pans(area: PanArea) = panLongText && area in panAreas
 
 /** The settings' version now; saved settings below it go through [migrated]. */
 const val SETTINGS_VERSION = 1
+
+/** The longest Score Delay, in minutes. */
+const val MAX_SCORE_DELAY = 10
 
 /** Defaults changed for existing installs, one step per version (none yet). */
 fun Settings.migrated(): Settings = this

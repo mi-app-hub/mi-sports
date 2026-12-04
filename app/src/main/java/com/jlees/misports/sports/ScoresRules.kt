@@ -37,6 +37,73 @@ data class Follows(val teams: List<Team> = emptyList(), val players: List<Player
     fun scheduleTeams(l: League): List<String> = (teams.filter { it.league == l }.map { it.id } + players.filter { it.league == l }.mapNotNull { it.teamId }).distinct()
 }
 
+/** The keys a Score Delay of its own is kept under (Settings.scoreDelays). */
+fun delayKey(t: Team) = "team:${t.key}"
+fun delayKey(p: Player) = "player:${p.key}"
+fun delayKey(l: League) = "league:${l.name}"
+
+/**
+ * How many minutes [g]'s scores are held back in notifications: a delay of its own on a team or player of yours in it
+ * (the longer of two, so neither side's is spoiled), else its league's (one you follow, or of what you follow), else
+ * the [global] one. What's no longer followed has no say.
+ */
+fun scoreDelayFor(g: Game, follows: Follows, global: Int, own: Map<String, Int>): Int {
+    val sides = follows.teams.filter { g.involves(it) }.mapNotNull { own[delayKey(it)] } +
+        follows.players.filter { playerIn(it, g) }.mapNotNull { own[delayKey(it)] }
+    return sides.maxOrNull() ?: own[delayKey(g.league)]?.takeIf { g.league in follows.leagueSet() } ?: global
+}
+
+/**
+ * The game to show for one held back [delayMs]: the newest look at it ([seen], oldest first, each with when) taken at
+ * least that long ago; null when there's none yet (it was first seen less than that ago), so its score is kept back.
+ */
+fun delayedView(seen: List<Pair<Long, Game>>, now: Long, delayMs: Long): Game? =
+    if (delayMs <= 0) seen.lastOrNull()?.second else seen.lastOrNull { it.first <= now - delayMs }?.second
+
+/**
+ * What a game's live notification shows under Score Delay: [view], the game as it stood [delayMs] ago, or with nothing
+ * that old yet (pinned partway through) [held], when its score comes ("Score in 2 min"); and whether it's [over] as
+ * shown (a game first seen already over is over at once, as without a delay).
+ */
+class DelayedLook(val view: Game?, val held: String?, val over: Boolean)
+
+/** [DelayedLook] from a game's looks ([seen], oldest first, never empty). */
+fun delayedLook(seen: List<Pair<Long, Game>>, now: Long, delayMs: Long): DelayedLook {
+    val view = delayedView(seen, now, delayMs)
+    val over = view?.let { watch(it, now) == Watch.DONE } ?: seen.all { watch(it.second, now) == Watch.DONE }
+    val held = if (view != null) null else "Score in ${Math.ceil((seen.first().first + delayMs - now) / 60_000.0).toInt().coerceAtLeast(1)} min"
+    return DelayedLook(view, held, over)
+}
+
+/**
+ * How long the live notification waits before looking again: a minute while a game it [watched] is on, or one it
+ * [shown] is still on as shown (Score Delay runs the notification behind the game, so its last minutes still change
+ * after the real game is over); else two.
+ */
+fun liveCheckMs(watched: List<Game>, shown: List<Game>): Long =
+    if ((watched + shown).any { it.state == GameState.LIVE }) 60_000L else 120_000L
+
+/**
+ * What the background check does for the live notification: [startNow], start it again (it's [running], so Android
+ * lets the check do that, and it then watches your teams' games too, not only a pinned one), and when its start alarm
+ * goes off ([alarmAt]).
+ */
+class LiveStart(val startNow: Boolean, val alarmAt: Long?)
+
+/**
+ * [LiveStart] for [live] (games unpinned from the notification, [unpinned], left out: starting it for one would only
+ * flash "Checking scores"). One on or about to start: started now if it's [running], else its alarm set for now
+ * (Android 12+ refuses a foreground service from the check, but lets an exact alarm start one; never now while it's
+ * running, as that alarm runs the check again, which would set it again every few seconds). Otherwise the alarm is
+ * set for the next one's start; null with none to come.
+ */
+fun liveStart(live: List<Game>, now: Long, running: Boolean, unpinned: Set<String> = emptySet()): LiveStart {
+    val wanted = live.filter { it.key !in unpinned }
+    val on = wanted.any { watch(it, now) == Watch.NOW }
+    val next = wanted.filter { it.state == GameState.PRE && it.start > now }.minOfOrNull { it.start }
+    return LiveStart(startNow = on && running, alarmAt = if (on && !running) now else next)
+}
+
 /** Whether [p] plays in [g]: their team's game, or a match, bout or leaderboard they're in (a doubles pair's id holds both). */
 fun playerIn(p: Player, g: Game): Boolean = g.league == p.league && g.sides.any { s ->
     s.id == p.id || (p.teamId != null && s.id == p.teamId) || s.id.split('-').contains(p.id)

@@ -27,6 +27,9 @@ fun alertsSection(vm: SportsViewModel) = SettingsSection("alerts", "Alerts", "no
     SettingsRow("Final Scores", "final result end game alerts") {
         AlertSwitch(vm, "emoji_events", "Final Scores", "The result when they finish", { finalAlerts }, alarms = false) { copy(finalAlerts = it) }
     },
+    SettingsHeading("Spoilers"),
+    SettingsRow("Score Delay", "delay spoiler spoil stream behind late hold back minutes notifications") { ScoreDelayItem(vm) },
+    SettingsRow("Specific Delays", "delay own team player league override specific spoiler") { SpecificDelaysItem(vm) },
 ))
 
 /**
